@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="theme-color" content="#10151d"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=perfis-1' }}"><script src="{{ asset('call.js').'?v=perfis-1' }}" defer></script>
+<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=clientes-2' }}"><script src="{{ asset('call.js').'?v=clientes-2' }}" defer></script>
 </head>
 <body class="{{ $user ? 'signed-in' : 'sign-in' }}">
 <div class="app-shell">
@@ -19,6 +19,9 @@
 @if ($canRegister)
 <a href="?view=settings" @if ($view==='settings') aria-current="page" @endif><x-icon name="settings" />{{ $admin ? 'Configuração' : 'Usuários' }}</a>
 @endif
+@if ($master)
+<a href="?view=clients" @if ($view==='clients') aria-current="page" @endif><x-icon name="users" />Clientes</a>
+@endif
 </nav>
 <form class="exit-form" method="post" action="{{ route('actions') }}">
 @csrf
@@ -29,8 +32,8 @@
 <main class="workspace {{ $view==='call' && $user ? 'call-workspace' : '' }}">
 @if ($user)
 <header class="page-head">
-<h1>{{ ['dashboard'=>'Painel de absenteísmo','settings'=>$admin ? 'Configuração' : 'Usuários','record'=>'Detalhes da chamada'][$view] ?? 'Chamada do turno' }}</h1>
-<span class="account">{{ $user['name'] }} · {{ \App\Models\Account::ROLES[$user['role']] ?? '' }}</span>
+<h1>{{ ['dashboard'=>'Painel de absenteísmo','settings'=>$admin ? 'Configuração' : 'Usuários','record'=>'Detalhes da chamada','clients'=>'Clientes'][$view] ?? 'Chamada do turno' }}</h1>
+<span class="account">{{ $client->name }} · {{ $user['name'] }} · {{ $master ? 'Mestre' : (\App\Models\Account::ROLES[$user['role']] ?? '') }}</span>
 </header>
 @endif
 @if ($flash)<p class="message" role="status">{{ $flash }}</p>@endif
@@ -42,11 +45,13 @@
 <p>Entre para acessar sua equipe.</p>
 @csrf
 <input type="hidden" name="action" value="login">
+<label>Cliente<select name="client" required>@foreach ($clientOptions as $option)<option value="{{ $option->slug }}" @selected(request()->query('cliente',$client->slug)===$option->slug)>{{ $option->name }}</option>@endforeach</select></label>
 <label>Crachá<input name="badge" inputmode="numeric" autocomplete="username" maxlength="20" required></label>
 <label>PIN ou senha<input name="password" type="password" autocomplete="current-password" maxlength="72" required></label>
 <button>Entrar</button>
 </form>
-<?php elseif ($view==='settings' && $canRegister): echo view('settings',compact('admin','section','teams','accounts','roles','recipients','user','teamLabels','activePeople'))->render();
+<?php elseif ($view==='settings' && $canRegister): echo view('settings',compact('admin','section','teams','accounts','roles','recipients','user','teamLabels','activePeople','alertLimit','thirdPartyPeople') + (isset($providers) ? compact('providers','provider','providerPeople') : []))->render();
+elseif ($view==='clients' && $master): echo view('clients',compact('clients','client'))->render();
 elseif ($view==='dashboard' && $canView): echo view('dashboard',$dashboard)->render();
 elseif ($view==='record' && $canView): echo view('record',compact('closure','punches','correctionHistory','canCorrect','teamLabels'))->render(); ?>
 <?php else: ?>
@@ -72,7 +77,7 @@ elseif ($view==='record' && $canView): echo view('record',compact('closure','pun
 </div>
 <p class="empty-list" id="empty-roster" hidden>Nenhum colaborador neste filtro.</p>
 <ul class="roster"><?php foreach ($people as $person):
-$badgeText = str_starts_with($person['source_key'],'chapa:') ? substr($person['source_key'],6) : '';
+$badgeText = $person['person_badge'] ?? '';
 $details = array_filter([$badgeText,$person['job_title'],$person['area']]);
 ?>
 <li><label><span class="person"><strong><?= e($person['name']) ?></strong><small><?= e(implode(' · ',$details)) ?></small></span>

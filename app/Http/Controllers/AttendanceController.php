@@ -3,14 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Models\Account;
+use App\Support\ClientContext;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use PDO;
 use PDOException;
 
@@ -19,7 +23,11 @@ class AttendanceController
     public function index(Request $request)
     {
         $db = DB::connection()->getPdo();
+        $context = app(ClientContext::class);
+        $client = $context->current();
         $account = $request->user();
+        $master = (bool)$context->authorizedMaster($request);
+        $clientOptions = !$account ? $context->clients() : collect();
         $user = $account?->active ? $account->toArray() : false;
         $admin = Gate::allows('manage-attendance');
         $canView = Gate::allows('view-attendance');
@@ -31,21 +39,33 @@ class AttendanceController
             $canView ? 'record' : null,
             $canRegister ? 'settings' : null,
             $canLaunch ? 'call' : null,
+            $master ? 'clients' : null,
         ]);
         $requestedView = $request->query('view');
         $view = in_array($requestedView,$views,true) ? $requestedView : ($canView ? 'dashboard' : 'call');
         $flash = session('message');
         $teamLabels = $user ? teamNames($db) : [];
-        $data = compact('user','admin','view','flash','teamLabels','canView','canRegister','canCorrect','canLaunch');
-        if ($view==='settings') {
+        $data = compact('user','admin','view','flash','teamLabels','canView','canRegister','canCorrect','canLaunch','client','clientOptions','master');
+        if ($view==='clients') {
+            $data['clients'] = $context->clients();
+        } elseif ($view==='settings') {
             $teams = sql($db,"SELECT DISTINCT team FROM people WHERE active=1 AND team<>'Sem líder cadastrado' ORDER BY team")->fetchAll(PDO::FETCH_COLUMN);
             $accounts = sql($db,"SELECT id,badge,name,team,role FROM accounts WHERE active=1 ORDER BY name")->fetchAll();
             $roles = $admin ? Account::ROLES : array_diff_key(Account::ROLES,['admin'=>true]);
             $recipients = $admin ? json_decode(sql($db,"SELECT value FROM settings WHERE name='recipients'")->fetchColumn() ?: '[]',true) : [];
             $section = $request->query('section', 'headcount');
-            $section = $admin ? (in_array($section,['headcount','access','mail'],true) ? $section : 'headcount') : 'access';
+            $section = $admin ? (in_array($section,['headcount','third-party','access','mail'],true) ? $section : 'headcount') : 'access';
+            $alertLimit = $admin ? absenceAlertLimit($db) : 0;
             $activePeople = $admin ? DB::table('people')->where('active',true)->count() : 0;
-            $data += compact('teams','accounts','roles','recipients','section','activePeople');
+            $thirdPartyPeople = $admin ? DB::table('people')->where('active',true)->whereNotNull('provider_id')->count() : 0;
+            $data += compact('teams','accounts','roles','recipients','section','activePeople','alertLimit','thirdPartyPeople');
+            if ($section==='third-party') {
+                $providers = DB::table('providers')->orderBy('name')->get();
+                $provider = $providers->firstWhere('id',(int)$request->query('provider')) ?? $providers->first();
+                $providerPeople = $provider ? DB::table('people')->where('provider_id',$provider->id)->where('active',true)
+                    ->orderBy('name')->orderBy('id')->paginate(30)->withQueryString() : null;
+                $data += compact('providers','provider','providerPeople');
+            }
         } elseif ($view==='dashboard') {
             $data['dashboard'] = $this->dashboard($db,$request,$teamLabels) + compact('admin','canCorrect');
         } elseif ($view==='record') {
@@ -72,9 +92,9 @@ class AttendanceController
         return response()->view('home',$data)->header('Cache-Control','no-store');
     }
 
-    public function template()
+    public function template(Request $request)
     {
-        return headcountTemplate();
+        return headcountTemplate($request->boolean('terceiros'));
     }
 
     public function action(Request $request): RedirectResponse
@@ -91,6 +111,10 @@ class AttendanceController
             $request->session()->invalidate();
             $request->session()->regenerateToken();
             return redirect()->route('home',status:303);
+        }
+
+        if (in_array($action,['create-client','switch-client','reset-client'],true)) {
+            return $this->masterAction($request,$action);
         }
 
         $db = DB::connection()->getPdo();
@@ -124,6 +148,102 @@ class AttendanceController
         }
         Gate::authorize('manage-attendance');
         return $this->manage($request,$db,$user,$action,$input);
+    }
+
+    private function masterAction(Request $request, string $action): RedirectResponse
+    {
+        $context = app(ClientContext::class);
+        $master = $context->authorizedMaster($request);
+        abort_unless($master,403);
+        $back = '?view=clients';
+        if ($action==='switch-client') {
+            $values = $request->validate(['target_client'=>'required|integer|min:1']);
+            $client = $context->central()->table('client_registry')->where('id',$values['target_client'])->where('ready',true)->firstOrFail();
+            $context->activate($client);
+            Auth::login($context->localMaster($master));
+            $request->session()->put('client_id',$client->id);
+            return $this->message('Cliente selecionado.',$back);
+        }
+        if ($action==='create-client') {
+            $values = $request->validate(['client_name'=>'required|string|max:100']);
+            $slug = Str::slug($values['client_name']);
+            if ($slug==='' || strlen($slug)>100) return $this->message('Informe um nome válido para o cliente.',$back);
+            $central = $context->central();
+            $existing = $central->table('client_registry')->where('slug',$slug)->first();
+            if ($existing?->ready) return $this->message('Já existe um cliente com esse nome.',$back);
+            try {
+                $id = $existing?->id ?? $central->table('client_registry')->insertGetId([
+                    'name'=>$values['client_name'],'slug'=>$slug,'is_primary'=>false,'ready'=>false,
+                ]);
+            } catch (\Illuminate\Database\UniqueConstraintViolationException $error) {
+                return $this->message('Já existe um cadastro com esse nome.',$back);
+            }
+            $lock = fopen(storage_path('framework/cache/data/client-'.$id.'.lock'),'c');
+            if (!$lock) return $this->message('Não foi possível iniciar a preparação do cliente.',$back);
+            if (!flock($lock,LOCK_EX | LOCK_NB)) {
+                fclose($lock);
+                return $this->message('A base deste cliente já está sendo preparada.',$back);
+            }
+            $formerClient = $context->current();
+            try {
+                $client = $central->table('client_registry')->where('id',$id)->firstOrFail();
+                if ($client->ready) return $this->message('Esse cliente já está disponível.',$back);
+                $context->activate($client);
+                // A base só fica disponível para login depois do provisionamento completo.
+                // Uma tentativa interrompida pode deixar tabelas vazias criadas pela metade.
+                $schema = Schema::connection('tenant_runtime');
+                foreach (['attendance_corrections','attendance','closures','people','providers','accounts','settings','migrations'] as $table) {
+                    $schema->dropIfExists($table);
+                }
+                $files = [
+                    '2026_12_18_000000_create_attendance_tables.php',
+                    '2026_12_19_000000_add_headcount_details_to_people.php',
+                    '2026_12_19_000100_create_attendance_corrections.php',
+                    '2026_12_19_000300_add_third_party_roster.php',
+                ];
+                $exit = Artisan::call('migrate',[
+                    '--database'=>'tenant_runtime',
+                    '--path'=>array_map(fn($file)=>database_path('migrations/'.$file),$files),
+                    '--realpath'=>true,'--force'=>true,'--no-interaction'=>true,
+                ]);
+                if ($exit!==0) throw new DomainException('A base do cliente não pôde ser preparada.');
+                $context->localMaster($master);
+                $central->table('client_registry')->where('id',$id)->update(['ready'=>true]);
+            } catch (\Throwable $error) {
+                report($error);
+                return $this->message('Não foi possível preparar a base. Confira os logs e tente novamente.',$back);
+            } finally {
+                $context->activate($formerClient);
+                flock($lock,LOCK_UN);
+                fclose($lock);
+            }
+            return $this->message('Cliente criado. Selecione-o para cadastrar a equipe.',$back);
+        }
+
+        $values = $request->validate([
+            'reset_client_id'=>'required|integer','confirm_client'=>'required|string|max:100',
+            'master_password'=>'required|string|max:72',
+        ]);
+        $current = $context->current();
+        if ((int)$values['reset_client_id']!==(int)$current->id || $values['confirm_client']!==$current->name) {
+            return $this->message('Confirme o nome exato do cliente selecionado.',$back);
+        }
+        $limitKey = 'client-reset:'.$master->id;
+        if (RateLimiter::tooManyAttempts($limitKey,5)) return $this->message('Aguarde alguns minutos para tentar novamente.',$back);
+        RateLimiter::hit($limitKey,300);
+        if (!Hash::check($values['master_password'],$master->secret_hash)) {
+            return $this->message('Senha mestre incorreta.',$back);
+        }
+        DB::transaction(function (): void {
+            DB::table('attendance_corrections')->delete();
+            DB::table('attendance')->delete();
+            DB::table('closures')->delete();
+            DB::table('people')->delete();
+            DB::table('accounts')->update(['team'=>null]);
+            DB::table('settings')->where('name','team_names')->delete();
+        },3);
+        RateLimiter::clear($limitKey);
+        return $this->message('Chamadas, correções e headcount foram zerados para '.$current->name.'.',$back);
     }
 
     private function register(Request $request, array $user): RedirectResponse
@@ -207,6 +327,13 @@ class AttendanceController
     private function login(Request $request): RedirectResponse
     {
         $values = $request->validate(['badge'=>'required|string|regex:/^[0-9]{1,20}$/D', 'password'=>'required|string|max:72']);
+        if (Auth::check()) return redirect()->route('home',status:303);
+        $context = app(ClientContext::class);
+        $request->validate(['client'=>'nullable|string|max:100']);
+        $client = $request->filled('client')
+            ? $context->central()->table('client_registry')->where('slug',$request->input('client'))->where('ready',true)->first()
+            : $context->current();
+        if (!$client) return $this->message('Selecione um cliente disponível.');
         $keys = ['login:ip:'.$request->ip()=>40,'login:badge:'.$values['badge']=>10];
         foreach ($keys as $key=>$limit) {
             if (RateLimiter::tooManyAttempts($key,$limit)) {
@@ -214,10 +341,20 @@ class AttendanceController
             }
             RateLimiter::hit($key,300);
         }
-        if (strlen($values['password'])>72
-            || !Auth::attempt(['badge'=>$values['badge'],'password'=>$values['password'],'active'=>true])) {
-            return $this->message('Crachá ou senha inválidos.');
+        if (strlen($values['password'])>72) return $this->message('Crachá ou senha inválidos.');
+        $master = $context->master();
+        $isMaster = $master && $master->badge===$values['badge'] && Hash::check($values['password'],$master->secret_hash);
+        $context->activate($client);
+        if ($isMaster) {
+            Auth::login($context->localMaster($master));
+            $request->session()->put('master_id',$master->id);
+        } else {
+            if (!Auth::attempt(['badge'=>$values['badge'],'password'=>$values['password'],'active'=>true])) {
+                return $this->message('Crachá ou senha inválidos para este cliente.');
+            }
+            $request->session()->forget('master_id');
         }
+        $request->session()->put('client_id',$client->id);
         RateLimiter::clear('login:badge:'.$values['badge']);
         $request->session()->regenerate();
         return redirect()->route('home',status:303);
@@ -232,11 +369,24 @@ class AttendanceController
     {
         $section = match ($action) {
             'bind','unbind','disable' => 'access',
-            'recipients' => 'mail',
+            'recipients','alert-limit' => 'mail',
+            'provider','import-third' => 'third-party',
             default => 'headcount',
         };
         $settingsPage = '?view=settings&section='.$section;
         try {
+            if ($action==='provider') {
+                $values = $request->validate(['provider_name'=>'required|string|max:150']);
+                try {
+                    $id = DB::table('providers')->insertGetId(['name'=>$values['provider_name']]);
+                } catch (\Illuminate\Database\UniqueConstraintViolationException $error) {
+                    return $this->message('Já existe uma empresa terceira com esse nome.',$settingsPage);
+                }
+                return $this->message('Empresa terceira cadastrada.',$settingsPage.'&provider='.$id);
+            }
+            if ($action==='import-third') {
+                return $this->importThirdParty($request,$db,$settingsPage);
+            }
             if ($action === 'import') {
                 $file = $request->file('roster');
                 if (!$file || !$file->isValid() || $file->getSize()>5_000_000) {
@@ -256,29 +406,24 @@ class AttendanceController
                     throw new DomainException('Envie um arquivo .xlsx.');
                 }
                 DB::transaction(function () use ($people,$teamNames,$db): void {
-                    DB::table('people')->update(['active'=>false]);
+                    $reserved = array_values(array_filter(array_keys($people),fn($key)=>preg_match('/^chapa:[89][0-9]{12}$/D',$key)));
+                    foreach (array_chunk($reserved,250) as $chunk) {
+                        $own = DB::table('people')->whereNull('provider_id')->whereIn('source_key',$chunk)->count();
+                        if ($own!==count($chunk)) throw new DomainException('A planilha contém uma chapa reservada para terceiros.');
+                    }
+                    DB::table('people')->whereNull('provider_id')->update(['active'=>false]);
                     $fields = ['source_key','name','team','shift','area'];
                     $metadata = array_intersect_key(reset($people), array_flip(['admitted_on','job_title']));
                     $records = array_map(
-                        fn($person)=>array_combine($fields,array_slice($person,0,5)) + ['active'=>true]
+                        fn($person)=>array_combine($fields,array_slice($person,0,5)) + ['active'=>true,
+                            'person_badge'=>str_starts_with($person[0],'chapa:') ? substr($person[0],6) : null]
                             + array_intersect_key($person,$metadata),
                         array_values($people)
                     );
                     foreach (array_chunk($records,250) as $chunk) {
-                        DB::table('people')->upsert($chunk,['source_key'],['name','team','shift','area','active',...array_keys($metadata)]);
+                        DB::table('people')->upsert($chunk,['source_key'],['name','team','shift','area','active','person_badge',...array_keys($metadata)]);
                     }
-                    if ($teamNames) {
-                        $allNames = $teamNames + teamNames($db);
-                        DB::table('settings')->upsert(
-                            ['name'=>'team_names','value'=>json_encode($allNames,JSON_THROW_ON_ERROR)],['name'],['value']
-                        );
-                        foreach (array_keys($teamNames) as $teamId) {
-                            if (!Account::where('team',$teamId)->where('active',true)->exists()) {
-                                Account::where('badge',substr($teamId,strlen('responsavel:')))
-                                    ->where('active',true)->where('role','leader')->update(['team'=>$teamId]);
-                            }
-                        }
-                    }
+                    $this->updateTeamNames($db,$teamNames);
                 }, 3);
                 return $this->message(count($people).' colaboradores ativos importados.', $settingsPage);
             }
@@ -297,6 +442,13 @@ class AttendanceController
                 }
                 sql($db,'UPDATE accounts SET team=? WHERE id=?', [$team,$user['id']]);
                 return $this->message('Acesso da equipe configurado.', $settingsPage);
+            }
+            if ($action === 'alert-limit') {
+                $values = $request->validate(['absence_alert_limit'=>'required|integer|min:1|max:20']);
+                DB::table('settings')->upsert(
+                    ['name'=>'absence_alert_limit','value'=>(string)$values['absence_alert_limit']],['name'],['value']
+                );
+                return $this->message('Limite de faltas atualizado.',$settingsPage);
             }
             if ($action === 'recipients') {
                 $addresses = array_values(array_unique(preg_split('/[\s,;]+/',trim((string)($input['recipients'] ?? '')), -1, PREG_SPLIT_NO_EMPTY)));
@@ -322,6 +474,62 @@ class AttendanceController
         return redirect()->route('home',status:303);
     }
 
+    private function importThirdParty(Request $request, PDO $db, string $settingsPage): RedirectResponse
+    {
+        $values = $request->validate(['provider_id'=>'required|integer|min:1','roster'=>'required|file|max:4882']);
+        $provider = DB::table('providers')->where('id',$values['provider_id'])->firstOrFail();
+        $file = $request->file('roster');
+        if (!$file->isValid() || strtolower($file->getClientOriginalExtension())!=='xlsx') {
+            return $this->message('Selecione a planilha de terceiros em formato .xlsx.',$settingsPage.'&provider='.$provider->id);
+        }
+        try {
+            [$people,$teamNames] = parseHeadcount(spreadsheetRows($file->getPathname()),(int)$provider->id);
+        } catch (\PhpOffice\PhpSpreadsheet\Reader\Exception $error) {
+            return $this->message('Não foi possível abrir o Excel. Confira o arquivo .xlsx.',$settingsPage.'&provider='.$provider->id);
+        }
+        $new = DB::transaction(function () use ($db,$provider,$people,$teamNames): int {
+            DB::table('providers')->where('id',$provider->id)->lockForUpdate()->firstOrFail();
+            $new = 0;
+            foreach ($people as $person) {
+                [$key,$name,$team,$shift,$area] = $person;
+                $record = ['source_key'=>$key,'name'=>$name,'team'=>$team,'shift'=>$shift,'area'=>$area,'active'=>true,
+                    'provider_id'=>$provider->id,'provider_reference'=>$person['provider_reference']]
+                    + array_intersect_key($person,['admitted_on'=>true,'job_title'=>true]);
+                $current = DB::table('people')->where('source_key',$key)->first();
+                if ($current) {
+                    DB::table('people')->where('id',$current->id)->update($record);
+                    continue;
+                }
+                $id = DB::table('people')->insertGetId($record);
+                $tail = str_pad((string)$id,12,'0',STR_PAD_LEFT);
+                $badge = '9'.$tail;
+                if (DB::table('people')->where('person_badge',$badge)->exists()) {
+                    $badge = '8'.$tail;
+                }
+                DB::table('people')->where('id',$id)->update(['person_badge'=>$badge]);
+                $new++;
+            }
+            $this->updateTeamNames($db,$teamNames);
+            return $new;
+        },3);
+        return $this->message($new.' crachás gerados e '.(count($people)-$new).' cadastros atualizados.',
+            $settingsPage.'&provider='.$provider->id);
+    }
+
+    private function updateTeamNames(PDO $db, array $teamNames): void
+    {
+        if (!$teamNames) return;
+        DB::table('settings')->upsert(
+            ['name'=>'team_names','value'=>json_encode($teamNames + teamNames($db),JSON_THROW_ON_ERROR)],['name'],['value']
+        );
+        foreach (array_keys($teamNames) as $teamId) {
+            if (!Account::where('team',$teamId)->where('active',true)->exists()) {
+                Account::where('badge',substr($teamId,strlen('responsavel:')))
+                    ->where('active',true)->where('role','leader')->update(['team'=>$teamId]);
+            }
+        }
+    }
+
     private function dashboard(PDO $db, Request $request, array $teamLabels): array
     {
         $day = (string)($request->query('day') ?? date('Y-m-d'));
@@ -333,22 +541,37 @@ class AttendanceController
             $from=date('Y-m-01');
             $to=date('Y-m-d');
         }
+        $windowStart = (new \DateTimeImmutable($day))->modify('-19 days')->format('Y-m-d');
         $shiftWhere = $shift === '' ? '' : ' AND c.shift=?';
         $dailyArgs = $shift === '' ? [$day] : [$day,$shift];
         $rangeArgs = $shift === '' ? [$from,$to] : [$from,$to,$shift];
-        $dailyRows = sql($db,"SELECT c.shift,a.status,COUNT(*) AS total FROM attendance a JOIN closures c ON c.id=a.closure_id
-            WHERE c.call_day=? $shiftWhere GROUP BY c.shift,a.status ORDER BY c.shift",$dailyArgs)->fetchAll();
-        $counts = [];
+        $dailyRows = sql($db,"SELECT c.shift,a.status,a.employment_kind,COUNT(*) AS total FROM attendance a JOIN closures c ON c.id=a.closure_id
+            WHERE c.call_day=? GROUP BY c.shift,a.status,a.employment_kind ORDER BY c.shift",[$day])->fetchAll();
+        $allCounts = [];
         $byShift = [];
+        $byContract = ['own'=>[], 'third'=>[]];
         foreach ($dailyRows as $row) {
             $total = (int)$row['total'];
-            $counts[$row['status']] = ($counts[$row['status']] ?? 0) + $total;
-            $byShift[$row['shift']][$row['status']] = $total;
+            $allCounts[$row['status']] = ($allCounts[$row['status']] ?? 0) + $total;
+            $byShift[$row['shift']][$row['status']] = ($byShift[$row['shift']][$row['status']] ?? 0) + $total;
+            $kind = $row['employment_kind']==='third' ? 'third' : 'own';
+            $byContract[$kind][$row['shift']][$row['status']] = $total;
         }
+        $counts = $shift==='' ? $allCounts : ($byShift[$shift] ?? []);
+        $totals = attendanceTotals($counts);
+        $dayTotals = attendanceTotals($allCounts);
         $history = sql($db,"SELECT c.call_day,c.shift,COUNT(DISTINCT c.id) AS teams,
-            SUM(a.status='FALTA') AS faltas,SUM(a.status='ATESTADO') AS atestados
+            SUM(a.status='FALTA') AS faltas,SUM(a.status='ATESTADO') AS atestados,
+            SUM(a.status IN ('PRESENTE','TREINAMENTO','FALTA','ATESTADO')) AS base
             FROM closures c JOIN attendance a ON a.closure_id=c.id
-            WHERE c.call_day BETWEEN ? AND ? $shiftWhere GROUP BY c.call_day,c.shift ORDER BY c.call_day DESC,c.shift",$rangeArgs);
+            WHERE c.call_day BETWEEN ? AND ? $shiftWhere GROUP BY c.call_day,c.shift ORDER BY c.call_day DESC,c.shift",
+            $shift==='' ? [$windowStart,$day] : [$windowStart,$day,$shift])->fetchAll();
+        $alertLimit = absenceAlertLimit($db);
+        $alerts = sql($db,"SELECT p.name,COUNT(DISTINCT c.call_day) AS faltas,MAX(c.call_day) AS latest
+            FROM attendance a JOIN closures c ON c.id=a.closure_id JOIN people p ON p.id=a.person_id
+            WHERE c.call_day BETWEEN ? AND ? AND a.status='FALTA'
+            GROUP BY a.person_id,p.name HAVING COUNT(DISTINCT c.call_day)>=CAST(? AS DECIMAL(10,0))
+            ORDER BY faltas DESC,p.name",[$windowStart,$day,$alertLimit])->fetchAll();
         $ranking = sql($db,"SELECT MAX(a.person_name) AS name,SUM(a.status='FALTA') AS faltas,
             SUM(a.status='ATESTADO') AS atestados,COUNT(*) AS total
             FROM attendance a JOIN closures c ON c.id=a.closure_id WHERE c.call_day BETWEEN ? AND ? $shiftWhere
@@ -356,14 +579,16 @@ class AttendanceController
         $absent = sql($db,"SELECT a.person_name,a.area,a.status,c.shift,c.team
             FROM attendance a JOIN closures c ON c.id=a.closure_id
             WHERE c.call_day=? $shiftWhere AND a.status IN ('FALTA','ATESTADO') ORDER BY c.shift,a.area,a.person_name",$dailyArgs);
-        $calls = sql($db,"SELECT c.* FROM closures c WHERE c.call_day=? $shiftWhere ORDER BY c.shift,c.team",$dailyArgs)->fetchAll();
-        $expected = sql($db,'SELECT DISTINCT team,shift FROM people WHERE active=1 '.($shift===''?'':'AND shift=?').' ORDER BY shift,team',$shift===''?[]:[$shift])->fetchAll();
+        $allCalls = sql($db,'SELECT * FROM closures WHERE call_day=? ORDER BY shift,team',[$day])->fetchAll();
+        $calls = $shift==='' ? $allCalls : array_values(array_filter($allCalls,fn($call)=>$call['shift']===$shift));
+        $allExpected = sql($db,'SELECT DISTINCT team,shift FROM people WHERE active=1 ORDER BY shift,team')->fetchAll();
+        $expected = $shift==='' ? $allExpected : array_values(array_filter($allExpected,fn($entry)=>$entry['shift']===$shift));
         $closed = [];
-        foreach ($calls as $call) $closed[$call['team']][$call['shift']] = true;
-        $shiftClosures = array_count_values(array_column($calls,'shift'));
+        foreach ($allCalls as $call) $closed[$call['team']][$call['shift']] = true;
+        $shiftClosures = array_count_values(array_column($allCalls,'shift'));
         $pending = [];
         if ($day===date('Y-m-d')) {
-            foreach ($expected as $team) {
+            foreach ($allExpected as $team) {
                 if (!isset($closed[$team['team']][$team['shift']])) {
                     $pending[$team['shift']] = ($pending[$team['shift']] ?? 0) + 1;
                 }
@@ -371,26 +596,46 @@ class AttendanceController
         }
         $onepageShifts = array_keys($byShift + $shiftClosures + $pending);
         sort($onepageShifts,SORT_NATURAL);
+        $breakdown = array_map(function ($item) use ($byShift,$shiftClosures,$dayTotals): array {
+            $values = $byShift[$item] ?? [];
+            $totals = attendanceTotals($values);
+            return [
+                'shift'=>(string)$item,
+                'present'=>$values['PRESENTE'] ?? 0,
+                'faltas'=>$values['FALTA'] ?? 0,
+                'atestados'=>$values['ATESTADO'] ?? 0,
+                'closed'=>$shiftClosures[$item] ?? 0,
+                'impact'=>$dayTotals['base'] && $totals['base'] ? 100*$totals['absent']/$dayTotals['base'] : null,
+            ] + $totals;
+        },$onepageShifts);
+        $contractGroups = [];
+        foreach (['own'=>'Próprios','third'=>'Terceiros'] as $kind=>$label) {
+            $segmentCounts = [];
+            $segmentShifts = [];
+            foreach ($byContract[$kind] as $item=>$values) {
+                foreach ($values as $status=>$value) $segmentCounts[$status] = ($segmentCounts[$status] ?? 0) + $value;
+                $segmentShifts[] = [
+                    'shift'=>(string)$item,
+                    'faltas'=>$values['FALTA'] ?? 0,
+                    'atestados'=>$values['ATESTADO'] ?? 0,
+                ] + attendanceTotals($values);
+            }
+            $contractGroups[] = ['label'=>$label,'breakdown'=>$segmentShifts] + attendanceTotals($segmentCounts);
+        }
         $onepage = [
             'day'=>$day,
-            'shift'=>$shift,
-            'present'=>$counts['PRESENTE'] ?? 0,
-            'absent'=>($counts['FALTA'] ?? 0) + ($counts['ATESTADO'] ?? 0),
-            'faltas'=>$counts['FALTA'] ?? 0,
-            'atestados'=>$counts['ATESTADO'] ?? 0,
-            'folgas'=>$counts['FOLGA'] ?? 0,
-            'closed'=>count($calls),
+            'client'=>app(ClientContext::class)->current()->name,
+            'present'=>$allCounts['PRESENTE'] ?? 0,
+            'faltas'=>$allCounts['FALTA'] ?? 0,
+            'atestados'=>$allCounts['ATESTADO'] ?? 0,
+            'folgas'=>$allCounts['FOLGA'] ?? 0,
+            'closed'=>count($allCalls),
             'pending'=>$day===date('Y-m-d') ? array_sum($pending) : null,
-            'breakdown'=>array_map(fn($item)=>[
-                'shift'=>(string)$item,
-                'present'=>$byShift[$item]['PRESENTE'] ?? 0,
-                'faltas'=>$byShift[$item]['FALTA'] ?? 0,
-                'atestados'=>$byShift[$item]['ATESTADO'] ?? 0,
-                'closed'=>$shiftClosures[$item] ?? 0,
-            ],$onepageShifts),
-        ];
-        $availableShifts = $db->query('SELECT shift FROM people UNION SELECT shift FROM closures ORDER BY shift')->fetchAll(PDO::FETCH_COLUMN);
+            'breakdown'=>$breakdown,
+            'contractGroups'=>$contractGroups,
+        ] + $dayTotals;
+        $availableShifts = sql($db,'SELECT shift FROM people UNION SELECT shift FROM closures ORDER BY shift')->fetchAll(PDO::FETCH_COLUMN);
         $delivery = ['disabled'=>'Sem destinatários','pending'=>'Pendente','sending'=>'Em envio','sent'=>'Aceito pelo SMTP','failed'=>'Falhou'];
-        return compact('day','from','to','shift','counts','history','ranking','absent','calls','expected','closed','availableShifts','delivery','teamLabels','onepage');
+        return compact('day','from','to','shift','counts','history','ranking','absent','calls','expected','closed','availableShifts','delivery','teamLabels','onepage','breakdown','totals','dayTotals','windowStart','alerts','alertLimit');
     }
 }

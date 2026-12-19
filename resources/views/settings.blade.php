@@ -1,6 +1,6 @@
 @if ($admin)
 <nav class="settings-tabs" aria-label="Configuração">
-@foreach (['headcount'=>['Headcount','sheet'],'access'=>['Acessos','users'],'mail'=>['Notificações','mail']] as $key=>[$label,$icon])
+@foreach (['headcount'=>['Headcount','sheet'],'third-party'=>['Terceiros','users'],'access'=>['Acessos','users'],'mail'=>['Notificações','mail']] as $key=>[$label,$icon])
 <a href="?view=settings&amp;section={{ $key }}" @if ($section===$key) aria-current="page" @endif><x-icon :name="$icon" />{{ $label }}</a>
 @endforeach
 </nav>
@@ -9,7 +9,7 @@
 @if ($section==='headcount')
 <div class="settings-layout">
 <section class="panel feature-panel">
-<div class="panel-head"><div><h2>Importar headcount</h2><p>Envie a lista completa de colaboradores ativos e seus responsáveis.</p></div></div>
+<div class="panel-head"><div><h2>Importar headcount</h2><p>Envie a lista completa de colaboradores próprios ativos e seus responsáveis.</p></div></div>
 <form method="post" action="{{ route('actions') }}" enctype="multipart/form-data">
 @csrf
 <input type="hidden" name="action" value="import">
@@ -19,9 +19,11 @@
 </section>
 <section class="panel roster-overview">
 <h2>Base atual</h2>
-<dl class="overview-stats"><div><dt>Colaboradores ativos</dt><dd>{{ $activePeople }}</dd></div><div><dt>Equipes com responsável</dt><dd>{{ count($teams) }}</dd></div></dl>
+<dl class="overview-stats"><div><dt>Colaboradores ativos</dt><dd>{{ $activePeople }}</dd></div><div><dt>Próprios</dt><dd>{{ $activePeople-$thirdPartyPeople }}</dd></div><div><dt>Terceiros</dt><dd>{{ $thirdPartyPeople }}</dd></div><div><dt>Equipes com responsável</dt><dd>{{ count($teams) }}</dd></div></dl>
 </section>
 </div>
+@elseif ($section==='third-party')
+@include('third-party')
 @elseif ($section==='access')
 <div class="settings-layout">
 <section class="panel feature-panel">
@@ -85,6 +87,15 @@
 <input type="hidden" name="action" value="recipients">
 <label>Um destinatário por linha<textarea name="recipients" rows="6">{{ implode("\n",$recipients) }}</textarea></label>
 <div class="actions"><button>Salvar destinatários</button></div>
+</form>
+</section>
+<section id="absence-alert" class="panel feature-panel notification-panel">
+<h2>Alerta de faltas</h2><p>O painel sinaliza quem atingir esse número de dias com falta em 20 dias corridos.</p>
+<form method="post" action="{{ route('actions') }}">
+@csrf
+<input type="hidden" name="action" value="alert-limit">
+<label>Dias com falta para alertar<input type="number" name="absence_alert_limit" min="1" max="20" step="1" value="{{ $alertLimit }}" required></label>
+<div class="actions"><button>Salvar limite</button></div>
 </form>
 </section>
 @endif

@@ -10,10 +10,15 @@ $app = Application::configure(basePath: dirname(__DIR__))
     ->withRouting(web: __DIR__.'/../routes/web.php', commands: __DIR__.'/../routes/console.php')
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->redirectGuestsTo('/');
-        $middleware->trimStrings(except: ['pin']);
+        $middleware->web(append: [App\Http\Middleware\SelectClient::class]);
+        $middleware->trimStrings(except: ['pin','master_password']);
     })
-    ->withExceptions(function (Exceptions $exceptions): void {})
+    ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->dontFlash(['pin','master_password']);
+    })
     ->create();
+
+$app->singleton(App\Support\ClientContext::class);
 
 $app->booted(function (): void {
     Gate::define('manage-attendance', fn(Account $account)=>$account->active && $account->role==='admin');

@@ -1,48 +1,55 @@
-const trigger = document.querySelector('#generate-onepage');
+const triggers = [...document.querySelectorAll('[data-onepage]')];
 const onepageDialog = document.querySelector('#onepage-dialog');
 
-if (trigger && typeof onepageDialog?.showModal === 'function') {
-  const dailyReport = JSON.parse(document.querySelector('#onepage-data').content.textContent);
+if (triggers.length && typeof onepageDialog?.showModal === 'function') {
+  const report = JSON.parse(document.querySelector('#onepage-data').content.textContent);
   const message = document.querySelector('#onepage-message');
   const preview = document.querySelector('#onepage-preview');
+  const title = document.querySelector('#onepage-title');
   const download = document.querySelector('#download-onepage');
   const share = document.querySelector('#share-onepage');
   const close = document.querySelector('#close-onepage');
+  const generated = new Map();
   let imageFile;
-  let imageUrl;
-  let generating = false;
 
-  trigger.hidden = false;
   close.addEventListener('click', () => onepageDialog.close());
 
-  trigger.addEventListener('click', async () => {
-    onepageDialog.showModal();
-    if (imageUrl || generating) return;
-    generating = true;
-    message.textContent = 'Gerando imagem…';
-    try {
-      const png = await createOnepage(dailyReport);
-      const name = `Absenteismo_${dailyReport.day}.png`;
-      imageUrl = URL.createObjectURL(png);
-      preview.src = imageUrl;
-      preview.hidden = false;
-      download.href = imageUrl;
-      download.download = name;
-      download.hidden = false;
-
-      if (typeof File === 'function' && navigator.canShare && navigator.share) {
-        imageFile = new File([png], name, { type: 'image/png' });
-        share.hidden = !navigator.canShare({ files: [imageFile] });
+  for (const trigger of triggers) {
+    trigger.hidden = false;
+    trigger.addEventListener('click', async () => {
+      const mode = trigger.dataset.onepage;
+      title.textContent = mode === 'contract' ? 'Próprios e terceiros' : 'Onepage geral';
+      message.textContent = 'Gerando imagem…';
+      preview.hidden = download.hidden = share.hidden = true;
+      triggers.forEach(button => button.disabled = true);
+      onepageDialog.showModal();
+      try {
+        if (!generated.has(mode)) {
+          const png = await createOnepage(report, mode);
+          generated.set(mode, { png, url: URL.createObjectURL(png) });
+        }
+        const { png, url } = generated.get(mode);
+        const suffix = mode === 'contract' ? '_Proprios_e_Terceiros' : '_Geral';
+        const name = `Absenteismo_${report.day}${suffix}.png`;
+        preview.src = url;
+        preview.hidden = false;
+        download.href = url;
+        download.download = name;
+        download.hidden = false;
+        imageFile = typeof File === 'function' ? new File([png], name, { type: 'image/png' }) : null;
+        if (imageFile && navigator.canShare && navigator.share) {
+          share.hidden = !navigator.canShare({ files: [imageFile] });
+        }
+        message.textContent = share.hidden
+          ? 'Baixe o PNG e anexe a imagem na conversa do WhatsApp.'
+          : 'Toque em Compartilhar e selecione o WhatsApp.';
+      } catch {
+        message.textContent = 'Não foi possível gerar a imagem. Feche esta tela e tente novamente.';
+      } finally {
+        triggers.forEach(button => button.disabled = false);
       }
-      message.textContent = share.hidden
-        ? 'Baixe o PNG e anexe a imagem na conversa do WhatsApp.'
-        : 'Toque em Compartilhar e selecione o WhatsApp.';
-    } catch {
-      message.textContent = 'Não foi possível gerar a imagem. Feche esta tela e tente novamente.';
-    } finally {
-      generating = false;
-    }
-  });
+    });
+  }
 
   share.addEventListener('click', async () => {
     try {
@@ -55,18 +62,21 @@ if (trigger && typeof onepageDialog?.showModal === 'function') {
   });
 
   window.addEventListener('pagehide', event => {
-    if (!event.persisted && imageUrl) URL.revokeObjectURL(imageUrl);
+    if (!event.persisted) for (const {url} of generated.values()) URL.revokeObjectURL(url);
   });
 }
 
-function createOnepage(report) {
+function createOnepage(report, mode) {
   const canvas = document.createElement('canvas');
   const width = 1080;
   const inset = 58;
-  const tableY = 660;
+  const tableY = 684;
   const rowHeight = 56;
-  const rows = report.breakdown;
-  const tableEnd = tableY + 90 + Math.max(rows.length, 1) * rowHeight;
+  const separate = mode === 'contract';
+  const sections = separate ? report.contractGroups : [{ label: 'Resumo por turno', breakdown: report.breakdown }];
+  const sectionHeight = section => 90 + Math.max(section.breakdown.length, 1) * rowHeight;
+  const tableEnd = tableY + sections.reduce((height, section) => height + sectionHeight(section), 0);
+
   canvas.width = width;
   canvas.height = tableEnd + 90;
   const ctx = canvas.getContext('2d');
@@ -83,16 +93,17 @@ function createOnepage(report) {
     ctx.fillText(String(value), x, y, maxWidth);
   };
   const date = report.day.split('-').reverse().join('/');
+  const formatRate = rate => rate === null ? '—' : `${rate.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
   const columns = [
-    ['Ausências', report.absent], ['Presenças', report.present], ['Chamadas fechadas', report.closed],
-    ['Faltas', report.faltas], ['Atestados', report.atestados], ['Folgas', report.folgas],
+    ['Absenteísmo geral', formatRate(report.rate)], ['Ausências', report.absent], ['Previstos apurados', report.base],
+    ['Faltas', report.faltas], ['Atestados', report.atestados], ['Chamadas fechadas', report.closed],
   ];
 
   block(0, 0, width, canvas.height, color.background);
   block(inset, 54, 46, 4, color.accent);
   text('CONTROLE DE ABSENTEÍSMO', inset, 93, 25, color.accent, 750);
-  text('Resumo diário', inset, 168, 64, color.text, 800);
-  text(`${date}  •  ${report.shift ? 'Turno ' + report.shift : 'Todos os turnos'}`, inset, 218, 31, color.muted);
+  text(separate ? 'Próprios e terceiros' : 'Resumo diário', inset, 168, 64, color.text, 800);
+  text(`${date}  •  ${report.client || 'Todos os turnos'}`, inset, 218, 31, color.muted);
 
   const tileWidth = (width - inset * 2 - 32) / 3;
   columns.forEach(([label, value], index) => {
@@ -107,20 +118,26 @@ function createOnepage(report) {
     ? 'Nenhuma chamada fechada no recorte'
     : 'Indicadores apurados nas chamadas fechadas';
   const status = report.pending === null ? coverage : `${coverage}  •  ${report.pending} sem fechamento`;
-  text(status, inset, 610, 26, color.muted);
-  text('Resumo por turno', inset, tableY, 36, color.text, 750);
-
-  const positions = [74, 335, 510, 656, 828];
-  const labels = ['Turno', 'Presenças', 'Faltas', 'Atestados', 'Chamadas'];
-  block(inset, tableY + 24, width - inset * 2, 50, color.tile);
-  labels.forEach((label, index) => text(label, positions[index], tableY + 56, 24, color.muted, 700, 165));
-
-  if (!rows.length) text('Sem registros neste dia e turno.', inset + 16, tableY + 117, 26, color.muted);
-  for (const [index, row] of rows.entries()) {
-    const y = tableY + 80 + index * rowHeight;
-    block(inset, y + rowHeight - 1, width - inset * 2, 1, color.line);
-    const values = [row.shift, row.present, row.faltas, row.atestados, row.closed];
-    values.forEach((value, column) => text(value, positions[column], y + 36, 28, color.text, column === 0 ? 700 : 500, column === 0 ? 245 : 157));
+  text(status, inset, 595, 25, color.muted);
+  text('Taxa = (faltas + atestados) ÷ previstos nas chamadas fechadas', inset, 630, 23, color.muted);
+  const positions = [74, 265, 420, 572, 721, 874];
+  const labels = ['Turno', 'Previstos', 'Faltas', 'Atestados', 'Ausências', 'Abs. %'];
+  let top = tableY;
+  for (const section of sections) {
+    const heading = separate
+      ? `${section.label}  •  ${section.absent}/${section.base}  •  ${formatRate(section.rate)}`
+      : section.label;
+    text(heading, inset, top, 36, color.text, 750);
+    block(inset, top + 24, width - inset * 2, 50, color.tile);
+    labels.forEach((label, index) => text(label, positions[index], top + 56, 24, color.muted, 700, 165));
+    if (!section.breakdown.length) text('Sem registros neste recorte.', inset + 16, top + 117, 26, color.muted);
+    for (const [index, row] of section.breakdown.entries()) {
+      const y = top + 80 + index * rowHeight;
+      block(inset, y + rowHeight - 1, width - inset * 2, 1, color.line);
+      const values = [row.shift, row.base, row.faltas, row.atestados, row.absent, formatRate(row.rate)];
+      values.forEach((value, column) => text(value, positions[column], y + 36, 28, color.text, column === 0 ? 700 : 500, column === 0 ? 175 : 140));
+    }
+    top += sectionHeight(section);
   }
   text('Absenteísmo | Gestão operacional', inset, tableEnd + 48, 22, color.muted);
 

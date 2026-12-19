@@ -15,9 +15,37 @@ const STATUSES = [
     'SUSPENSAO' => 'Suspensão',
     'FORA_ESCALA' => 'Fora da escala',
 ];
+function attendanceTotals(array $counts): array
+{
+    $absent = ($counts['FALTA'] ?? 0) + ($counts['ATESTADO'] ?? 0);
+    $base = $absent + ($counts['PRESENTE'] ?? 0) + ($counts['TREINAMENTO'] ?? 0);
+    return ['absent'=>$absent,'base'=>$base,'rate'=>$base ? 100*$absent/$base : null];
+}
+
+function absenceRate(?float $rate): string
+{
+    return $rate===null ? '—' : number_format($rate,1,',','.').'%';
+}
+
+function absenceAlertLimit(PDO $db): int
+{
+    return max(1,min(20,(int)(sql($db,"SELECT value FROM settings WHERE name='absence_alert_limit'")->fetchColumn() ?: 3)));
+}
+
+function clientQuery(string $query): string
+{
+    $prefix = Illuminate\Support\Facades\DB::connection()->getTablePrefix();
+    if ($prefix==='') return $query;
+    return preg_replace(
+        '/\b(FROM|JOIN|INTO|UPDATE)\s+(accounts|people|closures|attendance_corrections|attendance|settings|providers)\b/i',
+        '$1 '.$prefix.'$2',
+        $query
+    );
+}
+
 function sql(PDO $db, string $query, array $values = []): PDOStatement
 {
-    $statement = $db->prepare($query);
+    $statement = $db->prepare(clientQuery($query));
     $statement->execute($values);
     return $statement;
 }
@@ -79,7 +107,7 @@ function readRoster(string $path): array
 
 function shiftRoster(PDO $db, array $user, string $shift): array
 {
-    return sql($db, 'SELECT id,name,area,source_key,job_title FROM people WHERE active=1 AND team=? AND shift=? ORDER BY name,id',
+    return sql($db, 'SELECT id,name,area,source_key,person_badge,job_title,provider_id FROM people WHERE active=1 AND team=? AND shift=? ORDER BY name,id',
         [$user['team'], $shift])->fetchAll();
 }
 
@@ -108,9 +136,9 @@ function saveCall(PDO $db, array $user, string $day, string $shift, string $vers
             VALUES (?,?,?,?,?,?,?,?)', [$day,$shift,$user['team'],$user['id'],$user['name'],gmdate('Y-m-d H:i:s'),
                 $recipients === '[]' ? 'disabled' : 'pending',$recipients]);
         $id = (int)$db->lastInsertId();
-        $insert = $db->prepare('INSERT INTO attendance (closure_id,person_id,person_name,area,status) VALUES (?,?,?,?,?)');
+        $insert = $db->prepare(clientQuery('INSERT INTO attendance (closure_id,person_id,person_name,area,status,employment_kind) VALUES (?,?,?,?,?,?)'));
         foreach ($people as $person) {
-            $insert->execute([$id,$person['id'],$person['name'],$person['area'],($exceptions[$person['id']] ?? '') ?: 'PRESENTE']);
+            $insert->execute([$id,$person['id'],$person['name'],$person['area'],($exceptions[$person['id']] ?? '') ?: 'PRESENTE', $person['provider_id']===null ? 'own' : 'third']);
         }
         $db->commit();
         return $id;

@@ -58,9 +58,10 @@ function spreadsheetRows(string $path): array
     }
 }
 
-function parseHeadcount(array $rows): array
+function parseHeadcount(array $rows, ?int $providerId = null): array
 {
     $keys = HEADCOUNT_REQUIRED;
+    if ($providerId!==null) $keys[0] = 'MATRICULA NA PRESTADORA';
     $header = array_map(fn($value)=>spreadsheetKey((string)$value), array_shift($rows) ?? []);
     $aliases = ['CRACHA'=>'CHAPA','MATRICULA'=>'CHAPA','COLABORADOR'=>'NOME','LOCAL'=>'SETOR',
         'LIDER RESPONSAVEL'=>'RESPONSAVEL','NOME DO RESPONSAVEL'=>'RESPONSAVEL',
@@ -82,11 +83,12 @@ function parseHeadcount(array $rows): array
         $job = $jobColumn===null ? '' : trim((string)($row[$jobColumn] ?? ''));
         if ($badge==='' && $name==='' && $shift==='' && $area==='' && $ownerBadge==='' && $owner==='' && $admission==='' && $job==='') continue;
         $rowNumber = $index+2;
-        if (!badge($badge) || !badge($ownerBadge) || $name==='' || $shift==='' || $area==='' || $owner===''
+        $validIdentifier = $providerId===null ? badge($badge) : ($badge!=='' && mb_strlen($badge)<=80);
+        if (!$validIdentifier || !badge($ownerBadge) || $name==='' || $shift==='' || $area==='' || $owner===''
             || mb_strlen($name)>190 || mb_strlen($shift)>16 || mb_strlen($area)>150 || mb_strlen($owner)>150) {
-            throw new DomainException('Confira os dados na linha '.$rowNumber.'. Use crachás numéricos e preencha as seis colunas.');
+            throw new DomainException('Confira os dados na linha '.$rowNumber.'. Preencha a identificação, a equipe e os dados do responsável.');
         }
-        $key = 'chapa:'.$badge;
+        $key = $providerId===null ? 'chapa:'.$badge : 'terceiro:'.$providerId.':'.hash('sha256',mb_strtoupper($badge));
         $team = 'responsavel:'.$ownerBadge;
         if (isset($people[$key])) throw new DomainException('Chapa de colaborador repetida na linha '.$rowNumber.'.');
         if (isset($teams[$team]) && spreadsheetKey($teams[$team])!==spreadsheetKey($owner)) {
@@ -95,6 +97,7 @@ function parseHeadcount(array $rows): array
         $teams[$team] = $owner;
         if (mb_strlen($job)>150) throw new DomainException('Cargo acima de 150 caracteres na linha '.$rowNumber.'.');
         $person = [$key,$name,$team,headerCell($shift),$area];
+        if ($providerId!==null) $person['provider_reference'] = $badge;
         if ($admissionColumn!==null) $person['admitted_on'] = headcountAdmission($admission,$rowNumber);
         if ($jobColumn!==null) $person['job_title'] = $job==='' ? null : $job;
         $people[$key] = $person;
@@ -130,12 +133,14 @@ function teamName(array $names, ?string $team): string
     return $names[$team] ?? $team ?? '';
 }
 
-function headcountTemplate(): Symfony\Component\HttpFoundation\StreamedResponse
+function headcountTemplate(bool $thirdParty = false): Symfony\Component\HttpFoundation\StreamedResponse
 {
     $book = new PhpOffice\PhpSpreadsheet\Spreadsheet();
     $sheet = $book->getActiveSheet();
     $sheet->setTitle('Headcount');
-    $sheet->fromArray([HEADCOUNT_COLUMNS]);
+    $columns = HEADCOUNT_COLUMNS;
+    if ($thirdParty) $columns[0] = 'Matrícula na prestadora';
+    $sheet->fromArray([$columns]);
     $sheet->freezePane('A2');
     $sheet->setShowGridlines(false);
     $sheet->getStyle('A1:H1')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
@@ -143,12 +148,12 @@ function headcountTemplate(): Symfony\Component\HttpFoundation\StreamedResponse
     $sheet->getStyle('A:A')->getNumberFormat()->setFormatCode('@');
     $sheet->getStyle('G:G')->getNumberFormat()->setFormatCode('@');
     $sheet->getStyle('C:C')->getNumberFormat()->setFormatCode('dd/mm/yyyy');
-    foreach (['A'=>16,'B'=>14,'C'=>16,'D'=>32,'E'=>25,'F'=>35,'G'=>25,'H'=>35] as $column=>$width) {
+    foreach (['A'=>$thirdParty ? 25 : 16,'B'=>14,'C'=>16,'D'=>32,'E'=>25,'F'=>35,'G'=>25,'H'=>35] as $column=>$width) {
         $sheet->getColumnDimension($column)->setWidth($width);
     }
     return response()->streamDownload(
         fn() => (new PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save('php://output'),
-        'Modelo_Headcount.xlsx',
+        $thirdParty ? 'Modelo_Terceiros.xlsx' : 'Modelo_Headcount.xlsx',
         ['Content-Type'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
     );
 }

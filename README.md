@@ -54,3 +54,25 @@ Cada importação representa o quadro ativo completo. A chapa atualiza o cadastr
 Para corrigir, abra o dia e o turno no **Painel**, localize a equipe em **Fechamentos do dia** e clique em **Ver ou corrigir**. O motivo é obrigatório e o histórico guarda a situação anterior, a nova situação, quem fez a alteração e quando.
 
 Use **Gerar onepage** no painel para exportar o dia e o turno selecionados como imagem PNG. Em dispositivos que oferecem compartilhamento de arquivos, escolha o WhatsApp no menu do sistema. O botão **Baixar PNG** permite anexar a imagem manualmente. O resumo apresenta apenas totais.
+
+## Clientes e acesso mestre
+
+Depois de atualizar o código, rode `php artisan migrate --force`. A instalação existente fica no cliente **Bombril**. Seus colaboradores, chamadas, usuários e configurações permanecem nesse cliente.
+
+Ative o primeiro acesso mestre com `php artisan attendance:master SEU_CRACHA`. O comando pede a senha atual do administrador. Entre novamente para abrir **Clientes**. Ali o mestre cria clientes, seleciona a base em uso e pode copiar o link de acesso. Cada cliente tem contas, equipes, headcount, avisos e chamadas próprios. Os crachás podem se repetir em clientes diferentes.
+
+A opção **Zerar registros** exige o nome exato do cliente selecionado e a senha mestre. A operação apaga headcount, chamadas e correções, remove vínculos ativos de equipe e preserva as contas e preferências desse cliente. Faça um backup antes de limpar uma base.
+
+## Absenteísmo e alertas
+
+A taxa é **(faltas + atestados) ÷ previstos apurados** em chamadas fechadas. A base inclui presença, treinamento, falta e atestado. Folgas, DSR, férias, afastamentos e outras situações fora dessa base não entram no cálculo. O percentual geral é calculado sobre a soma das bases dos turnos. Dias sem base aparecem com um traço.
+
+O painel mostra os **20 dias corridos** terminando na data selecionada. O alerta de faltas conta dias distintos com status **Falta**, considerando todos os turnos, e começa em **3 dias**. O administrador pode mudar o limite em **Configuração → Notificações**. O onepage reúne todos os turnos do dia e mostra os percentuais geral e por turno.
+
+## Próprios e terceiros
+
+Em **Configuração → Terceiros**, o administrador cadastra a prestadora e importa o **Modelo_Terceiros.xlsx** para ela. A matrícula na prestadora identifica a pessoa dentro da empresa. O sistema gera a chapa interna na primeira importação e reaproveita essa chapa ao atualizar a mesma matrícula. A importação de próprios substitui apenas o quadro de próprios; a de terceiros cadastra ou atualiza os nomes enviados para a prestadora.
+
+A chamada reúne próprios e terceiros da equipe em uma única lista. No painel, **Onepage geral** consolida o total, e **Próprios e terceiros** mostra as duas apurações separadas, com taxa por turno em cada grupo. O vínculo é guardado no fechamento. Registros anteriores à inclusão de terceiros são tratados como próprios.
+
+Ao zerar, são apagados os lançamentos, as correções e o headcount do cliente selecionado. As empresas terceiras cadastradas, as contas e as preferências permanecem para uso na próxima importação.

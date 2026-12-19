@@ -1,24 +1,23 @@
 <?php
-$historyRows = $history->fetchAll();
 $dailySeries = [];
-foreach ($historyRows as $item) {
-    $date = $item['call_day'];
-    $dailySeries[$date] ??= ['faltas'=>0,'atestados'=>0];
-    $dailySeries[$date]['faltas'] += (int)$item['faltas'];
-    $dailySeries[$date]['atestados'] += (int)$item['atestados'];
+for ($offset=0;$offset<20;$offset++) {
+    $date = (new DateTimeImmutable($windowStart))->modify('+'.$offset.' days')->format('Y-m-d');
+    $dailySeries[$date] = ['faltas'=>0,'atestados'=>0,'base'=>0];
 }
-$dailySeries = array_reverse(array_slice($dailySeries,0,7,true),true);
-$chartMax = max([1,...array_values(array_map('array_sum',$dailySeries))]);
+foreach ($history as $item) {
+    foreach (['faltas','atestados','base'] as $field) $dailySeries[$item['call_day']][$field] += (int)$item[$field];
+}
 ?>
 <form class="panel filters dashboard-filters" method="get">
 <input type="hidden" name="view" value="dashboard">
 <label>Dia<input type="date" name="day" value="<?= e($day) ?>"></label>
 <label>Turno<select name="shift"><option value="">Todos</option><?php foreach ($availableShifts as $item): ?><option <?= $item===$shift?'selected':'' ?>><?= e($item) ?></option><?php endforeach ?></select></label>
-<label>Histórico de<input type="date" name="from" value="<?= e($from) ?>"></label>
+<label>Ranking de<input type="date" name="from" value="<?= e($from) ?>"></label>
 <label>Até<input type="date" name="to" value="<?= e($to) ?>"></label>
 <button>Filtrar</button></form>
 <section class="onepage-toolbar" aria-label="Compartilhamento">
-<button type="button" id="generate-onepage" hidden><x-icon name="download" /> Gerar onepage</button>
+<button type="button" data-onepage="general" hidden><x-icon name="download" /> Onepage geral</button>
+<button type="button" data-onepage="contract" class="quiet" hidden><x-icon name="download" /> Próprios e terceiros</button>
 </section>
 <dialog id="onepage-dialog" aria-labelledby="onepage-title">
 <div class="panel-head"><h2 id="onepage-title">Onepage do dia</h2><button type="button" class="quiet" id="close-onepage">Fechar</button></div>
@@ -27,7 +26,22 @@ $chartMax = max([1,...array_values(array_map('array_sum',$dailySeries))]);
 <div class="actions"><button type="button" id="share-onepage" hidden>Compartilhar</button><a class="button quiet" id="download-onepage" hidden><x-icon name="download" /> Baixar PNG</a></div>
 </dialog>
 <template id="onepage-data">{{ json_encode($onepage, JSON_THROW_ON_ERROR) }}</template>
-<script src="{{ asset('onepage.js').'?v=1' }}" defer></script>
+<script src="{{ asset('onepage.js').'?v=3' }}" defer></script>
+<section class="panel abs-summary">
+<div><span class="section-label">Absenteísmo <?= $shift==='' ? 'geral' : 'do turno '.e($shift) ?></span>
+<h2>{{ absenceRate($totals['rate']) }}</h2>
+<p>{{ $totals['absent'] }} ausências em {{ $totals['base'] }} pessoas previstas nas chamadas fechadas.</p>
+@if ($shift!=='')<p>Percentual geral do dia <strong>{{ absenceRate($dayTotals['rate']) }}</strong></p>@endif</div>
+<p>Faltas e atestados entram no cálculo. Folgas, afastamentos e chamadas pendentes ficam fora da base.</p>
+</section>
+<section class="panel"><h2>Absenteísmo por turno</h2>
+<div class="table"><table><thead><tr><th>Turno</th><th>Previstos apurados</th><th>Ausências</th><th>% do turno</th><th>Impacto no dia</th></tr></thead><tbody>
+@forelse ($breakdown as $item)
+<tr><td>{{ $item['shift'] }}</td><td>{{ $item['base'] }}</td><td>{{ $item['absent'] }}</td><td><strong>{{ absenceRate($item['rate']) }}</strong></td><td>{{ $item['impact']===null ? '—' : number_format($item['impact'],1,',','.').' p.p.' }}</td></tr>
+@empty<tr><td colspan="5">Sem chamadas para apurar nesta data.</td></tr>@endforelse
+</tbody></table></div>
+<p class="section-label">Impacto no dia = ausências do turno ÷ total previsto apurado no dia.</p>
+</section>
 <section class="kpis" aria-label="Indicadores do dia">
 <?php foreach (['Ausências'=>($counts['FALTA']??0)+($counts['ATESTADO']??0), 'Faltas'=>$counts['FALTA']??0,
     'Atestados'=>$counts['ATESTADO']??0,'Presenças'=>$counts['PRESENTE']??0,'Folgas'=>$counts['FOLGA']??0,
@@ -38,23 +52,30 @@ $chartMax = max([1,...array_values(array_map('array_sum',$dailySeries))]);
 <?php endforeach ?>
 </section>
 <section class="panel trend-panel">
-<div class="panel-head"><div><h2>Ausências por dia</h2><p>Até 7 dias com chamada fechada, dentro do período selecionado.</p></div>
-<div class="chart-legend"><span>Faltas</span><span>Atestados</span></div></div>
-@if ($dailySeries)
-<div class="trend-list">
+<div class="panel-head"><div><h2>Histórico de 20 dias</h2><p>{{ date('d/m/Y',strtotime($windowStart)) }} a {{ date('d/m/Y',strtotime($day)) }}{{ $shift==='' ? '' : ' · Turno '.$shift }}</p></div></div>
+<div class="trend-list trend-history">
 @foreach ($dailySeries as $date=>$series)
+@php($percent = $series['base'] ? 100*($series['faltas']+$series['atestados'])/$series['base'] : null)
 <div class="trend-row">
 <time datetime="{{ $date }}">{{ date('d/m',strtotime($date)) }}</time>
-<div class="track" aria-label="{{ $series['faltas'] }} faltas e {{ $series['atestados'] }} atestados">
-<span style="width:{{ $series['faltas']*100/$chartMax }}%"></span><span style="width:{{ $series['atestados']*100/$chartMax }}%"></span>
+<div class="track" aria-hidden="true">
+@if ($percent!==null)<span style="width:{{ 100*$series['faltas']/$series['base'] }}%"></span><span style="width:{{ 100*$series['atestados']/$series['base'] }}%"></span>@endif
 </div>
-<strong>{{ array_sum($series) }}</strong>
+<span class="trend-base">{{ $series['base'] ? ($series['faltas']+$series['atestados']).'/'.$series['base'] : 'Sem base' }}</span>
+<strong>{{ absenceRate($percent) }}</strong>
 </div>
 @endforeach
 </div>
-@else
-<p class="empty-state">O gráfico aparece após o primeiro fechamento no período.</p>
-@endif
+</section>
+<section class="panel">
+<div class="panel-head"><div><h2><x-icon name="alert" /> Faltas recorrentes</h2><p>Alerta a partir de {{ $alertLimit }} {{ $alertLimit===1 ? 'dia' : 'dias' }} com falta nos últimos 20 dias. Todos os turnos.</p></div>
+@if ($admin)<a href="?view=settings&amp;section=mail#absence-alert">Ajustar limite</a>@endif
+</div>
+<div class="table"><table><thead><tr><th>Colaborador</th><th>Dias com falta</th><th>Última falta</th></tr></thead><tbody>
+@forelse ($alerts as $item)
+<tr><td>{{ $item['name'] }}</td><td><span class="status-tag status-absence">{{ $item['faltas'] }}</span></td><td>{{ date('d/m/Y',strtotime($item['latest'])) }}</td></tr>
+@empty<tr><td colspan="3">Ninguém atingiu o limite nesse período.</td></tr>@endforelse
+</tbody></table></div>
 </section>
 <section class="panel"><h2>Ausências do dia</h2>
 <div class="table"><table><thead><tr><th>Colaborador</th><th>Setor</th><th>Turno</th><th>Equipe</th><th>Ocorrência</th></tr></thead><tbody>
@@ -62,8 +83,8 @@ $chartMax = max([1,...array_values(array_map('array_sum',$dailySeries))]);
 <?php if (!($counts['FALTA']??0) && !($counts['ATESTADO']??0)): ?><tr><td colspan="5">Sem ausências registradas nas chamadas fechadas.</td></tr><?php endif ?>
 </tbody></table></div></section>
 <div class="grid">
-<section class="panel"><h2>Histórico por dia e turno</h2><div class="table"><table><thead><tr><th>Dia</th><th>Turno</th><th>Equipes</th><th>Faltas</th><th>Atestados</th></tr></thead><tbody>
-<?php foreach ($historyRows as $row): ?><tr><?php foreach ([date('d/m/Y',strtotime($row['call_day'])),$row['shift'],$row['teams'],$row['faltas'],$row['atestados']] as $value): ?><td><?= e($value) ?></td><?php endforeach ?></tr><?php endforeach ?>
+<section class="panel"><h2>Histórico por dia e turno</h2><div class="table"><table><thead><tr><th>Dia</th><th>Turno</th><th>Equipes</th><th>Faltas</th><th>Atestados</th><th>Abs. %</th></tr></thead><tbody>
+<?php foreach ($history as $row): ?><tr><?php foreach ([date('d/m/Y',strtotime($row['call_day'])),$row['shift'],$row['teams'],$row['faltas'],$row['atestados'],absenceRate($row['base'] ? 100*($row['faltas']+$row['atestados'])/$row['base'] : null)] as $value): ?><td><?= e($value) ?></td><?php endforeach ?></tr><?php endforeach ?>
 </tbody></table></div></section>
 <section class="panel"><h2>Ranking de faltas</h2><div class="table"><table><thead><tr><th>Colaborador</th><th>Faltas</th><th>Atestados</th><th>Chamadas</th></tr></thead><tbody>
 <?php foreach ($ranking as $row): ?><tr><?php foreach ($row as $value): ?><td><?= e($value) ?></td><?php endforeach ?></tr><?php endforeach ?>
