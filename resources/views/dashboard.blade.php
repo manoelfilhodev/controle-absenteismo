@@ -1,0 +1,37 @@
+
+<form class="panel filters" method="get">
+<input type="hidden" name="view" value="dashboard">
+<label>Dia<input type="date" name="day" value="<?= e($day) ?>"></label>
+<label>Turno<select name="shift"><option value="">Todos</option><?php foreach ($availableShifts as $item): ?><option <?= $item===$shift?'selected':'' ?>><?= e($item) ?></option><?php endforeach ?></select></label>
+<label>Histórico de<input type="date" name="from" value="<?= e($from) ?>"></label>
+<label>Até<input type="date" name="to" value="<?= e($to) ?>"></label>
+<button>Filtrar</button></form>
+<section class="kpis" aria-label="Indicadores do dia">
+<?php foreach (['Ausências'=>($counts['FALTA']??0)+($counts['ATESTADO']??0), 'Faltas'=>$counts['FALTA']??0,
+    'Atestados'=>$counts['ATESTADO']??0,'Presenças'=>$counts['PRESENTE']??0,'Folgas'=>$counts['FOLGA']??0,
+    'Chamadas fechadas'=>count($calls)] as $label=>$value): ?>
+<div><span><?= e($label) ?></span><strong><?= e($value) ?></strong></div>
+<?php endforeach ?>
+</section>
+<section class="panel"><h2>Ausências do dia</h2>
+<div class="table"><table><thead><tr><th>Colaborador</th><th>Setor</th><th>Turno</th><th>Equipe</th><th>Ocorrência</th></tr></thead><tbody>
+<?php foreach ($absent as $row): ?><tr><td><?= e($row['person_name']) ?></td><td><?= e($row['area']) ?></td><td><?= e($row['shift']) ?></td><td><?= e(teamName($teamLabels,$row['team'])) ?></td><td><?= e(STATUSES[$row['status']]) ?></td></tr><?php endforeach ?>
+<?php if (!($counts['FALTA']??0) && !($counts['ATESTADO']??0)): ?><tr><td colspan="5">Sem ausências registradas nas chamadas fechadas.</td></tr><?php endif ?>
+</tbody></table></div></section>
+<div class="grid">
+<section class="panel"><h2>Histórico por dia e turno</h2><div class="table"><table><thead><tr><th>Dia</th><th>Turno</th><th>Equipes</th><th>Faltas</th><th>Atestados</th></tr></thead><tbody>
+<?php foreach ($history as $row): ?><tr><?php foreach ([date('d/m/Y',strtotime($row['call_day'])),$row['shift'],$row['teams'],$row['faltas'],$row['atestados']] as $value): ?><td><?= e($value) ?></td><?php endforeach ?></tr><?php endforeach ?>
+</tbody></table></div></section>
+<section class="panel"><h2>Ranking de faltas</h2><div class="table"><table><thead><tr><th>Colaborador</th><th>Faltas</th><th>Atestados</th><th>Chamadas</th></tr></thead><tbody>
+<?php foreach ($ranking as $row): ?><tr><?php foreach ($row as $value): ?><td><?= e($value) ?></td><?php endforeach ?></tr><?php endforeach ?>
+</tbody></table></div></section>
+</div>
+<section class="panel"><h2>Fechamentos do dia</h2><div class="table"><table><thead><tr><th>Equipe</th><th>Turno</th><th>Responsável</th><th>Horário</th><th>E-mail</th></tr></thead><tbody>
+<?php foreach ($calls as $row): ?><tr><td><?= e(teamName($teamLabels,$row['team'])) ?></td><td><?= e($row['shift']) ?></td><td><?= e($row['author_name']) ?></td><td><?= e(attendanceLocalTime($row['saved_at'])) ?></td><td>
+<?= e($delivery[$row['delivery']]) ?>
+<?php if (in_array($row['delivery'],['failed','pending'],true)): ?><form method="post" action="{{ route('actions') }}">@csrf
+<input type="hidden" name="action" value="retry"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button class="quiet">Tentar envio</button></form><?php endif ?>
+</td></tr><?php endforeach ?>
+<?php if ($day===date('Y-m-d')) foreach ($expected as $team): if (isset($closed[$team['team']][$team['shift']])) continue; ?>
+<tr><td><?= e(teamName($teamLabels,$team['team'])) ?></td><td><?= e($team['shift']) ?></td><td colspan="3">Sem fechamento</td></tr><?php endforeach ?>
+</tbody></table></div></section>

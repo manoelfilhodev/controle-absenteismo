@@ -1,0 +1,152 @@
+<?php
+declare(strict_types=1);
+
+const STATUSES = [
+    'PRESENTE' => 'Presente',
+    'FALTA' => 'Falta',
+    'ATESTADO' => 'Atestado',
+    'FOLGA' => 'Folga',
+    'DSR' => 'DSR',
+    'FERIAS' => 'Férias',
+    'BH' => 'Banco de horas',
+    'ABONO' => 'Abono',
+    'AFASTAMENTO' => 'Afastamento',
+    'TREINAMENTO' => 'Treinamento',
+    'SUSPENSAO' => 'Suspensão',
+    'FORA_ESCALA' => 'Fora da escala',
+];
+function sql(PDO $db, string $query, array $values = []): PDOStatement
+{
+    $statement = $db->prepare($query);
+    $statement->execute($values);
+    return $statement;
+}
+
+function badge(string $value): bool
+{
+    return (bool)preg_match('/^[0-9]{1,20}$/D', $value);
+}
+
+function validDay(string $value): bool
+{
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+    return $date && $date->format('Y-m-d') === $value;
+}
+
+function headerCell(string $value): string
+{
+    return mb_strtoupper(preg_replace('/\s+/u', ' ', trim($value)));
+}
+
+function readRoster(string $path): array
+{
+    $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    $columns = [];
+    $people = [];
+    foreach ($lines as $line) {
+        $line = trim($line);
+        if (!str_starts_with($line, '|')) continue;
+        $cells = array_map('trim', explode('|', trim($line, '|')));
+        if (!$columns) {
+            $titles = array_map('headerCell', $cells);
+            $columns = array_flip($titles);
+            foreach (['NOME', 'CHAPA', 'TURNO', 'LOCAL'] as $required) {
+                if (!isset($columns[$required])) throw new DomainException('Coluna ausente: '.$required);
+            }
+            $leader = array_values(array_filter($titles, fn($title) => preg_match('/^L[IÍ]DER RESPONS/', $title)));
+            if (!$leader) throw new DomainException('Coluna de líder responsável ausente.');
+            $columns['TEAM'] = $columns[$leader[0]];
+            continue;
+        }
+        $name = $cells[$columns['NOME']] ?? '';
+        if ($name === '' || preg_match('/^(---|TURNO [ABC] -)/i', $name)) continue;
+        $team = $cells[$columns['TEAM']] ?? '';
+        if ($team === '') $team = 'Sem líder cadastrado';
+        $sourceBadge = $cells[$columns['CHAPA']] ?? '';
+        $rawShift = headerCell($cells[$columns['TURNO']] ?? '');
+        $shift = ['1'=>'A', '2'=>'B', '3'=>'C', '6X2 A'=>'A', '6X2 B'=>'B'][$rawShift] ?? $rawShift;
+        $area = $cells[$columns['LOCAL']] ?? '';
+        if ($shift === '' || mb_strlen($shift)>16 || mb_strlen($name)>190 || mb_strlen($team)>190 || mb_strlen($area)>150) {
+            throw new DomainException('Há um colaborador com dados de cadastro inválidos.');
+        }
+        $key = badge($sourceBadge) ? 'chapa:'.$sourceBadge : 'cadastro:'.hash('sha256', headerCell($sourceBadge).'|'.headerCell($name));
+        if (isset($people[$key])) throw new DomainException('Identificador duplicado no cadastro.');
+        $people[$key] = [$key,$name,$team,$shift,$area];
+    }
+    if (!$people) throw new DomainException('Nenhum colaborador encontrado.');
+    return $people;
+}
+
+function shiftRoster(PDO $db, array $user, string $shift): array
+{
+    return sql($db, 'SELECT id,name,area FROM people WHERE active=1 AND team=? AND shift=? ORDER BY name,id',
+        [$user['team'], $shift])->fetchAll();
+}
+
+function rosterVersion(array $people): string
+{
+    return hash('sha256', serialize($people));
+}
+
+function saveCall(PDO $db, array $user, string $day, string $shift, string $version, array $exceptions): int
+{
+    $db->beginTransaction();
+    try {
+        $people = shiftRoster($db, $user, $shift);
+        if (!$people || !hash_equals(rosterVersion($people), $version)) {
+            throw new DomainException('A lista da equipe mudou. Confira a chamada e tente novamente.');
+        }
+        $ids = array_column($people, 'id');
+        foreach ($exceptions as $id => $status) {
+            if (!in_array((string)$id, array_map('strval', $ids), true) || !is_string($status)
+                || ($status !== '' && (!isset(STATUSES[$status]) || $status === 'PRESENTE'))) {
+                throw new DomainException('Ocorrência inválida nesta equipe.');
+            }
+        }
+        $recipients = sql($db, "SELECT value FROM settings WHERE name='recipients'")->fetchColumn() ?: '[]';
+        sql($db, 'INSERT INTO closures (call_day,shift,team,author_id,author_name,saved_at,delivery,recipients)
+            VALUES (?,?,?,?,?,?,?,?)', [$day,$shift,$user['team'],$user['id'],$user['name'],gmdate('Y-m-d H:i:s'),
+                $recipients === '[]' ? 'disabled' : 'pending',$recipients]);
+        $id = (int)$db->lastInsertId();
+        $insert = $db->prepare('INSERT INTO attendance (closure_id,person_id,person_name,area,status) VALUES (?,?,?,?,?)');
+        foreach ($people as $person) {
+            $insert->execute([$id,$person['id'],$person['name'],$person['area'],($exceptions[$person['id']] ?? '') ?: 'PRESENTE']);
+        }
+        $db->commit();
+        return $id;
+    } catch (Throwable $error) {
+        $db->rollBack();
+        if ($error instanceof PDOException && in_array($error->errorInfo[1] ?? null, [1062,19],true)) {
+            throw new DomainException('Essa equipe já fechou a chamada para esta data e turno.');
+        }
+        throw $error;
+    }
+}
+
+function attendanceLocalTime(string $value): string
+{
+    return (new DateTimeImmutable($value, new DateTimeZone('UTC')))
+        ->setTimezone(new DateTimeZone('America/Sao_Paulo'))->format('d/m/Y H:i');
+}
+
+function sendNotice(PDO $db, int $id): void
+{
+    $claim = sql($db, "UPDATE closures SET delivery='sending' WHERE id=? AND delivery IN ('pending','failed')", [$id]);
+    if ($claim->rowCount() !== 1) return;
+    try {
+        $call = sql($db, 'SELECT * FROM closures WHERE id=?', [$id])->fetch();
+        $counts = sql($db, 'SELECT status,COUNT(*) AS total FROM attendance WHERE closure_id=? GROUP BY status', [$id])->fetchAll();
+        $areas = sql($db, 'SELECT DISTINCT area FROM attendance WHERE closure_id=? ORDER BY area', [$id])->fetchAll(PDO::FETCH_COLUMN);
+        $subject = 'Chamada fechada | Turno '.$call['shift'].' | '.date('d/m/Y', strtotime($call['call_day']));
+        $recipients = json_decode($call['recipients'], true, flags: JSON_THROW_ON_ERROR);
+        $body = ['Equipe: '.teamName(teamNames($db),$call['team']), 'Áreas: '.implode(', ', $areas), 'Responsável: '.$call['author_name'],
+            'Salvo em: '.attendanceLocalTime($call['saved_at']), ''];
+        foreach ($counts as $row) $body[] = STATUSES[$row['status']].': '.$row['total'];
+        Illuminate\Support\Facades\Mail::raw(implode("\n", $body),
+            fn($message)=>$message->bcc($recipients)->subject($subject));
+        sql($db, "UPDATE closures SET delivery='sent' WHERE id=?", [$id]);
+    } catch (Throwable $error) {
+        error_log('Falha SMTP na chamada '.$id.' ('.get_class($error).')');
+        sql($db, "UPDATE closures SET delivery='failed' WHERE id=?", [$id]);
+    }
+}
