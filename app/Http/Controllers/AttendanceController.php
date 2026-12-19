@@ -8,7 +8,6 @@ use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
@@ -33,21 +32,24 @@ class AttendanceController
         $canView = Gate::allows('view-attendance');
         $canRegister = Gate::allows('register-accounts');
         $canCorrect = Gate::allows('correct-attendance');
+        $canSchedule = Gate::allows('schedule-leave');
         $canLaunch = $user && ($user['role']==='leader' || $admin);
         $views = array_filter([
             $canView ? 'dashboard' : null,
             $canView ? 'record' : null,
             $canCorrect ? 'teams' : null,
+            $canSchedule ? 'leave' : null,
             $canRegister ? 'settings' : null,
             $canLaunch ? 'call' : null,
             $master ? 'clients' : null,
         ]);
         $requestedView = $request->query('view');
         if ($requestedView==='teams' && $user) Gate::authorize('correct-attendance');
+        if ($requestedView==='leave' && $user) Gate::authorize('schedule-leave');
         $view = in_array($requestedView,$views,true) ? $requestedView : ($canView ? 'dashboard' : 'call');
         $flash = session('message');
         $teamLabels = $user ? teamNames($db) : [];
-        $data = compact('user','admin','view','flash','teamLabels','canView','canRegister','canCorrect','canLaunch','client','clientOptions','master');
+        $data = compact('user','admin','view','flash','teamLabels','canView','canRegister','canCorrect','canSchedule','canLaunch','client','clientOptions','master');
         if ($view==='clients') {
             $data['clients'] = $context->clients();
         } elseif ($view==='settings') {
@@ -68,6 +70,8 @@ class AttendanceController
                     ->orderBy('name')->orderBy('id')->paginate(30)->withQueryString() : null;
                 $data += compact('providers','provider','providerPeople');
             }
+        } elseif ($view==='leave') {
+            $data['leavePage'] = $this->leavePage($request,$teamLabels);
         } elseif ($view==='teams') {
             $data['teamsPage'] = $this->teams($request,$teamLabels);
         } elseif ($view==='dashboard') {
@@ -89,7 +93,7 @@ class AttendanceController
             $day = in_array($request->query('day'),$days,true) ? $request->query('day') : $today;
             $shifts = sql($db,'SELECT DISTINCT shift FROM people WHERE team=? AND active=1 ORDER BY shift',[$user['team']])->fetchAll(PDO::FETCH_COLUMN);
             $shift = in_array($request->query('shift'),$shifts,true) ? $request->query('shift') : ($shifts[0] ?? '');
-            $people = shiftRoster($db,$user,$shift);
+            $people = shiftRoster($db,$user,$shift,$day);
             $closed = sql($db,'SELECT author_name,saved_at FROM closures WHERE call_day=? AND team=? AND shift=?',[$day,$user['team'],$shift])->fetch();
             $data += compact('day','days','shift','shifts','people','closed');
         }
@@ -146,6 +150,10 @@ class AttendanceController
             Gate::authorize('correct-attendance');
             return $this->correct($request,$user);
         }
+        if (in_array($action,['schedule-leave','cancel-leave'],true)) {
+            Gate::authorize('schedule-leave');
+            return $this->manageLeave($request,$user,$action);
+        }
         if ($action==='register') {
             Gate::authorize('register-accounts');
             return $this->register($request,$user);
@@ -196,20 +204,10 @@ class AttendanceController
                 // A base só fica disponível para login depois do provisionamento completo.
                 // Uma tentativa interrompida pode deixar tabelas vazias criadas pela metade.
                 $schema = Schema::connection('tenant_runtime');
-                foreach (['attendance_corrections','attendance','closures','people','providers','accounts','settings','migrations'] as $table) {
+                foreach (['attendance_corrections','attendance','closures','planned_leaves','people','providers','accounts','settings','migrations'] as $table) {
                     $schema->dropIfExists($table);
                 }
-                $files = [
-                    '2026_12_18_000000_create_attendance_tables.php',
-                    '2026_12_19_000000_add_headcount_details_to_people.php',
-                    '2026_12_19_000100_create_attendance_corrections.php',
-                    '2026_12_19_000300_add_third_party_roster.php',
-                ];
-                $exit = Artisan::call('migrate',[
-                    '--database'=>'tenant_runtime',
-                    '--path'=>array_map(fn($file)=>database_path('migrations/'.$file),$files),
-                    '--realpath'=>true,'--force'=>true,'--no-interaction'=>true,
-                ]);
+                $exit = $context->migrateCurrent();
                 if ($exit!==0) throw new DomainException('A base do cliente não pôde ser preparada.');
                 $context->localMaster($master);
                 $central->table('client_registry')->where('id',$id)->update(['ready'=>true]);
@@ -242,12 +240,13 @@ class AttendanceController
             DB::table('attendance_corrections')->delete();
             DB::table('attendance')->delete();
             DB::table('closures')->delete();
+            DB::table('planned_leaves')->delete();
             DB::table('people')->delete();
             DB::table('accounts')->update(['team'=>null]);
             DB::table('settings')->where('name','team_names')->delete();
         },3);
         RateLimiter::clear($limitKey);
-        return $this->message('Chamadas, correções e headcount foram zerados para '.$current->name.'.',$back);
+        return $this->message('Chamadas, correções, períodos do RH e headcount foram zerados para '.$current->name.'.',$back);
     }
 
     private function register(Request $request, array $user): RedirectResponse
@@ -532,6 +531,63 @@ class AttendanceController
                     ->where('active',true)->where('role','leader')->update(['team'=>$teamId]);
             }
         }
+    }
+
+    private function leavePage(Request $request, array $teamLabels): array
+    {
+        $query = $request->query('q','');
+        $query = is_string($query) ? mb_substr(trim($query),0,120) : '';
+        $active = DB::table('people')->where('active',true);
+        if ($query!=='') {
+            $search = '%'.$query.'%';
+            $active->where(fn($builder)=>$builder->whereLike('name',$search)->orWhereLike('person_badge',$search)->orWhereLike('area',$search));
+        }
+        $people = $active->orderBy('name')->orderBy('id')->limit(100)->get(['id','name','person_badge','team','shift']);
+        $periods = DB::table('planned_leaves as periods')
+            ->join('people','people.id','=','periods.person_id')
+            ->join('accounts','accounts.id','=','periods.created_by')
+            ->select('periods.*','people.name','people.person_badge','accounts.name as author')
+            ->orderByDesc('periods.starts_on')->orderByDesc('periods.id')->paginate(25)->withQueryString();
+        return compact('people','periods','query','teamLabels');
+    }
+
+    private function manageLeave(Request $request, array $user, string $action): RedirectResponse
+    {
+        $back = '?view=leave';
+        if ($action==='cancel-leave') {
+            $values = $request->validate(['leave_id'=>'required|integer|min:1']);
+            $period = DB::table('planned_leaves')->where('id',$values['leave_id'])->firstOrFail();
+            DB::transaction(function () use ($period,$user): void {
+                DB::table('people')->where('id',$period->person_id)->lockForUpdate()->firstOrFail();
+                DB::table('planned_leaves')->where('id',$period->id)->whereNull('cancelled_at')->update([
+                    'cancelled_at'=>gmdate('Y-m-d H:i:s'),'cancelled_by'=>$user['id'],
+                ]);
+            },3);
+            return $this->message('Período cancelado para próximas chamadas.',$back);
+        }
+
+        $values = $request->validate([
+            'person_id'=>'required|integer|min:1',
+            'leave_status'=>'required|in:FERIAS,AFASTAMENTO',
+            'starts_on'=>'required|date_format:Y-m-d',
+            'returns_on'=>'required|date_format:Y-m-d|after:starts_on',
+        ]);
+        try {
+            DB::transaction(function () use ($values,$user): void {
+                DB::table('people')->where('id',$values['person_id'])->where('active',true)->lockForUpdate()->firstOrFail();
+                $overlap = DB::table('planned_leaves')->where('person_id',$values['person_id'])
+                    ->whereNull('cancelled_at')->where('starts_on','<',$values['returns_on'])
+                    ->where('returns_on','>',$values['starts_on'])->exists();
+                if ($overlap) throw new DomainException('Já existe um período que coincide com essas datas.');
+                DB::table('planned_leaves')->insert([
+                    'person_id'=>$values['person_id'],'status'=>$values['leave_status'],'starts_on'=>$values['starts_on'],
+                    'returns_on'=>$values['returns_on'],'created_by'=>$user['id'],'created_at'=>gmdate('Y-m-d H:i:s'),
+                ]);
+            },3);
+        } catch (DomainException $error) {
+            return $this->message($error->getMessage(),$back);
+        }
+        return $this->message('Período registrado. Ele será aplicado às chamadas que ainda não fecharam.',$back);
     }
 
     private function teams(Request $request, array $teamLabels): array

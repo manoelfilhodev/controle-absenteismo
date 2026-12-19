@@ -24,8 +24,8 @@
 <div class="panel-head"><div><h2>Colaboradores</h2><p>{{ $roster->total() }} no filtro selecionado.</p></div></div>
 <div class="table"><table><thead><tr><th>Nome</th><th>Chapa</th><th>Equipe</th><th>Turno</th><th>Cargo</th><th>Setor</th><th>Vínculo</th></tr></thead><tbody>
 @forelse ($roster as $person)
-<tr><td><strong>{{ $person->name }}</strong></td><td>{{ $person->person_badge ?? '—' }}</td><td>{{ teamName($teamLabels,$person->team) }}</td>
-<td>{{ $person->shift }}</td><td>{{ $person->job_title ?? '—' }}</td><td>{{ $person->area }}</td><td>{{ $person->provider_name ?? 'Próprio' }}</td></tr>
+<tr><td><strong>{{ rosterLabel($person->name) }}</strong></td><td>{{ $person->person_badge ?? '—' }}</td><td>{{ teamName($teamLabels,$person->team) }}</td>
+<td>{{ $person->shift }}</td><td>{{ rosterLabel($person->job_title) ?: '—' }}</td><td>{{ rosterLabel($person->area) }}</td><td>{{ rosterLabel($person->provider_name) ?: 'Próprio' }}</td></tr>
 @empty<tr><td colspan="7">Nenhum colaborador encontrado.</td></tr>@endforelse
 </tbody></table></div>
 @if ($roster->hasPages())

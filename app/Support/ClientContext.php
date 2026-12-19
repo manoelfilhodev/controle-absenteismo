@@ -48,6 +48,22 @@ class ClientContext
         DB::setDefaultConnection('tenant_runtime');
     }
 
+    public function migrateCurrent(): int
+    {
+        $files = [
+            '2026_12_18_000000_create_attendance_tables.php',
+            '2026_12_19_000000_add_headcount_details_to_people.php',
+            '2026_12_19_000100_create_attendance_corrections.php',
+            '2026_12_19_000300_add_third_party_roster.php',
+            '2026_12_19_000400_create_planned_leaves.php',
+        ];
+        return \Illuminate\Support\Facades\Artisan::call('migrate',[
+            '--database'=>DB::getDefaultConnection(),
+            '--path'=>array_map(fn($file)=>database_path('migrations/'.$file),$files),
+            '--realpath'=>true,'--force'=>true,'--no-interaction'=>true,
+        ]);
+    }
+
     public function master(): ?Account
     {
         $id = $this->central()->table('master_registry')->where('id',1)->value('account_id');

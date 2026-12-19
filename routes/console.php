@@ -47,3 +47,18 @@ Artisan::command('attendance:master {badge}', function (): int {
     $this->info('Acesso mestre ativado.');
     return 0;
 })->purpose('Ativar o primeiro acesso mestre com a senha do administrador');
+
+Artisan::command('attendance:migrate-clients', function (): int {
+    $context = app(\App\Support\ClientContext::class);
+    foreach ($context->clients()->where('is_primary',false) as $client) {
+        $this->info('Atualizando '.$client->name.'…');
+        $context->activate($client);
+        if ($context->migrateCurrent()!==0) {
+            $this->error('Falha ao atualizar '.$client->name.'.');
+            $this->line(Artisan::output());
+            return 1;
+        }
+    }
+    $this->info('Bases adicionais atualizadas.');
+    return 0;
+})->purpose('Aplica as migrations operacionais aos clientes adicionais');

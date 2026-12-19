@@ -73,13 +73,13 @@ foreach ($history as $item) {
 </div>
 <div class="table"><table><thead><tr><th>Colaborador</th><th>Dias com falta</th><th>Última falta</th></tr></thead><tbody>
 @forelse ($alerts as $item)
-<tr><td>{{ $item['name'] }}</td><td><span class="status-tag status-absence">{{ $item['faltas'] }}</span></td><td>{{ date('d/m/Y',strtotime($item['latest'])) }}</td></tr>
+<tr><td>{{ rosterLabel($item['name']) }}</td><td><span class="status-tag status-absence">{{ $item['faltas'] }}</span></td><td>{{ date('d/m/Y',strtotime($item['latest'])) }}</td></tr>
 @empty<tr><td colspan="3">Ninguém atingiu o limite nesse período.</td></tr>@endforelse
 </tbody></table></div>
 </section>
 <section class="panel"><h2>Ausências do dia</h2>
 <div class="table"><table><thead><tr><th>Colaborador</th><th>Setor</th><th>Turno</th><th>Equipe</th><th>Ocorrência</th></tr></thead><tbody>
-<?php foreach ($absent as $row): ?><tr><td><?= e($row['person_name']) ?></td><td><?= e($row['area']) ?></td><td><?= e($row['shift']) ?></td><td><?= e(teamName($teamLabels,$row['team'])) ?></td><td><span class="status-tag <?= $row['status']==='FALTA' ? 'status-absence' : '' ?>"><?= e(STATUSES[$row['status']]) ?></span></td></tr><?php endforeach ?>
+<?php foreach ($absent as $row): ?><tr><td><?= e(rosterLabel($row['person_name'])) ?></td><td><?= e(rosterLabel($row['area'])) ?></td><td><?= e($row['shift']) ?></td><td><?= e(teamName($teamLabels,$row['team'])) ?></td><td><span class="status-tag <?= $row['status']==='FALTA' ? 'status-absence' : '' ?>"><?= e(STATUSES[$row['status']]) ?></span></td></tr><?php endforeach ?>
 <?php if (!($counts['FALTA']??0) && !($counts['ATESTADO']??0)): ?><tr><td colspan="5">Sem ausências registradas nas chamadas fechadas.</td></tr><?php endif ?>
 </tbody></table></div></section>
 <div class="grid">
@@ -87,11 +87,11 @@ foreach ($history as $item) {
 <?php foreach ($history as $row): ?><tr><?php foreach ([date('d/m/Y',strtotime($row['call_day'])),$row['shift'],$row['teams'],$row['faltas'],$row['atestados'],absenceRate($row['base'] ? 100*($row['faltas']+$row['atestados'])/$row['base'] : null)] as $value): ?><td><?= e($value) ?></td><?php endforeach ?></tr><?php endforeach ?>
 </tbody></table></div></section>
 <section class="panel"><h2>Ranking de faltas</h2><div class="table"><table><thead><tr><th>Colaborador</th><th>Faltas</th><th>Atestados</th><th>Chamadas</th></tr></thead><tbody>
-<?php foreach ($ranking as $row): ?><tr><?php foreach ($row as $value): ?><td><?= e($value) ?></td><?php endforeach ?></tr><?php endforeach ?>
+<?php foreach ($ranking as $row): ?><tr><?php foreach ($row as $key=>$value): ?><td><?= e($key==='name' ? rosterLabel($value) : $value) ?></td><?php endforeach ?></tr><?php endforeach ?>
 </tbody></table></div></section>
 </div>
 <section class="panel"><h2>Fechamentos do dia</h2><div class="table"><table><thead><tr><th>Equipe</th><th>Turno</th><th>Responsável</th><th>Horário</th><th>E-mail</th><th>Chamada</th></tr></thead><tbody>
-<?php foreach ($calls as $row): ?><tr><td><?= e(teamName($teamLabels,$row['team'])) ?></td><td><?= e($row['shift']) ?></td><td><?= e($row['author_name']) ?></td><td><?= e(attendanceLocalTime($row['saved_at'])) ?></td><td>
+<?php foreach ($calls as $row): ?><tr><td><?= e(teamName($teamLabels,$row['team'])) ?></td><td><?= e($row['shift']) ?></td><td><?= e(rosterLabel($row['author_name'])) ?></td><td><?= e(attendanceLocalTime($row['saved_at'])) ?></td><td>
 <?= e($delivery[$row['delivery']]) ?>
 <?php if ($admin && in_array($row['delivery'],['failed','pending'],true)): ?><form method="post" action="{{ route('actions') }}">@csrf
 <input type="hidden" name="action" value="retry"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button class="quiet">Tentar envio</button></form><?php endif ?>

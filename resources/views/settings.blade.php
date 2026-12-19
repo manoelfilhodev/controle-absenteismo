@@ -65,7 +65,7 @@
 @if ($accounts)
 <div class="table"><table><thead><tr><th>Nome</th><th>Crachá</th><th>Perfil</th><th>Equipe</th>@if ($admin)<th>Acesso</th>@endif</tr></thead><tbody>
 @foreach ($accounts as $account)
-<tr><td>{{ $account['name'] }}</td><td>{{ $account['badge'] }}</td>
+<tr><td>{{ rosterLabel($account['name']) }}</td><td>{{ $account['badge'] }}</td>
 <td>{{ \App\Models\Account::ROLES[$account['role']] ?? $account['role'] }}</td><td>{{ teamName($teamLabels,$account['team']) ?: '—' }}</td>
 @if ($admin)
 <td>@if ($account['role']==='leader')<form method="post" action="{{ route('actions') }}">

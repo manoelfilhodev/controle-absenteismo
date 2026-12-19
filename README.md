@@ -78,3 +78,9 @@ A chamada reúne próprios e terceiros da equipe em uma única lista. No painel,
 Ao zerar, são apagados os lançamentos, as correções e o headcount do cliente selecionado. As empresas terceiras cadastradas, as contas e as preferências permanecem para uso na próxima importação.
 
 A tela **Equipes** mostra todo o efetivo ativo do cliente atual para administrador, gerente, coordenador e supervisor. Filtros por turno, equipe e colaborador ajudam a localizar próprios e terceiros. O mestre usa **Clientes** para mudar de base.
+
+## Férias e afastamentos
+
+RH e administradores registram os períodos em **Férias e afastamentos**. A data de início é inclusiva e a data de retorno é o primeiro dia fora do período. A chamada indica a situação automaticamente, e o líder não precisa lançá-la. Férias e afastamentos ficam fora da base do percentual. Chamadas já fechadas permanecem como registradas.
+
+Para atualizar as bases adicionais após uma mudança de estrutura, execute `php artisan attendance:migrate-clients` depois de `php artisan migrate --force`.

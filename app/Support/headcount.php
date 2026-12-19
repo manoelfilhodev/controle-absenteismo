@@ -130,7 +130,7 @@ function teamNames(PDO $db): array
 
 function teamName(array $names, ?string $team): string
 {
-    return $names[$team] ?? $team ?? '';
+    return rosterLabel($names[$team] ?? $team);
 }
 
 function headcountTemplate(bool $thirdParty = false): Symfony\Component\HttpFoundation\StreamedResponse

@@ -171,3 +171,7 @@ th{background:#222c39;color:#c6d2e3;white-space:nowrap;font-size:.82rem}
 .danger-button{background:#5b3240;border-color:#a75e72;color:#ffe4eb}
 .danger-button:hover{background:#753e50}
 .onepage-toolbar{gap:.5rem;flex-wrap:wrap}
+.planned-person{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
+.planned-tag{flex-shrink:0;text-align:right}
+.planned-tag small{display:block;color:inherit;font-size:.76rem}
+.leave-search{padding-bottom:.65rem;border-bottom:1px solid var(--line)}

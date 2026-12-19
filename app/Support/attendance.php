@@ -37,7 +37,7 @@ function clientQuery(string $query): string
     $prefix = Illuminate\Support\Facades\DB::connection()->getTablePrefix();
     if ($prefix==='') return $query;
     return preg_replace(
-        '/\b(FROM|JOIN|INTO|UPDATE)\s+(accounts|people|closures|attendance_corrections|attendance|settings|providers)\b/i',
+        '/\b(FROM|JOIN|INTO|UPDATE)\s+(accounts|people|closures|attendance_corrections|attendance|settings|providers|planned_leaves)\b/i',
         '$1 '.$prefix.'$2',
         $query
     );
@@ -48,6 +48,11 @@ function sql(PDO $db, string $query, array $values = []): PDOStatement
     $statement = $db->prepare(clientQuery($query));
     $statement->execute($values);
     return $statement;
+}
+
+function rosterLabel(?string $value): string
+{
+    return mb_strtoupper(trim($value ?? ''),'UTF-8');
 }
 
 function badge(string $value): bool
@@ -105,10 +110,14 @@ function readRoster(string $path): array
     return $people;
 }
 
-function shiftRoster(PDO $db, array $user, string $shift): array
+function shiftRoster(PDO $db, array $user, string $shift, string $day): array
 {
-    return sql($db, 'SELECT id,name,area,source_key,person_badge,job_title,provider_id FROM people WHERE active=1 AND team=? AND shift=? ORDER BY name,id',
-        [$user['team'], $shift])->fetchAll();
+    return sql($db,'SELECT p.id,p.name,p.area,p.source_key,p.person_badge,p.job_title,p.provider_id,
+        l.id AS planned_leave_id,l.status AS planned_status,l.returns_on AS planned_return
+        FROM people p LEFT JOIN planned_leaves l ON l.person_id=p.id AND l.cancelled_at IS NULL
+        AND l.starts_on<=? AND l.returns_on>?
+        WHERE p.active=1 AND p.team=? AND p.shift=? ORDER BY p.name,p.id',
+        [$day,$day,$user['team'],$shift])->fetchAll();
 }
 
 function rosterVersion(array $people): string
@@ -120,13 +129,17 @@ function saveCall(PDO $db, array $user, string $day, string $shift, string $vers
 {
     $db->beginTransaction();
     try {
-        $people = shiftRoster($db, $user, $shift);
+        if ($db->getAttribute(PDO::ATTR_DRIVER_NAME)==='mysql') {
+            sql($db,'SELECT id FROM people WHERE active=1 AND team=? AND shift=? ORDER BY id FOR UPDATE',
+                [$user['team'],$shift])->fetchAll();
+        }
+        $people = shiftRoster($db, $user, $shift, $day);
         if (!$people || !hash_equals(rosterVersion($people), $version)) {
             throw new DomainException('A lista da equipe mudou. Confira a chamada e tente novamente.');
         }
-        $ids = array_column($people, 'id');
+        $byId = array_column($people,null,'id');
         foreach ($exceptions as $id => $status) {
-            if (!in_array((string)$id, array_map('strval', $ids), true) || !is_string($status)
+            if (!isset($byId[$id]) || $byId[$id]['planned_status']!==null || !is_string($status)
                 || ($status !== '' && (!isset(STATUSES[$status]) || $status === 'PRESENTE'))) {
                 throw new DomainException('Ocorrência inválida nesta equipe.');
             }
@@ -138,7 +151,7 @@ function saveCall(PDO $db, array $user, string $day, string $shift, string $vers
         $id = (int)$db->lastInsertId();
         $insert = $db->prepare(clientQuery('INSERT INTO attendance (closure_id,person_id,person_name,area,status,employment_kind) VALUES (?,?,?,?,?,?)'));
         foreach ($people as $person) {
-            $insert->execute([$id,$person['id'],$person['name'],$person['area'],($exceptions[$person['id']] ?? '') ?: 'PRESENTE', $person['provider_id']===null ? 'own' : 'third']);
+            $insert->execute([$id,$person['id'],$person['name'],$person['area'],$person['planned_status'] ?? (($exceptions[$person['id']] ?? '') ?: 'PRESENTE'), $person['provider_id']===null ? 'own' : 'third']);
         }
         $db->commit();
         return $id;

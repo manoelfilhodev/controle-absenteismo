@@ -12,6 +12,7 @@ if (form) {
   const rows = [...form.querySelectorAll('.roster li')].map(element => ({
     element,
     control: element.querySelector('select'),
+    planned: element.dataset.planned === 'true',
     text: normalize(element.querySelector('.person').textContent),
   }));
   let confirmed = false;
@@ -21,23 +22,24 @@ if (form) {
   }
 
   function totals() {
-    const exceptions = rows.filter(({control}) => control.value).length;
-    return { exceptions, present: rows.length - exceptions };
+    const exceptions = rows.filter(({control}) => control?.value).length;
+    const scheduled = rows.filter(({planned}) => planned).length;
+    return { exceptions, scheduled, present: rows.length - exceptions - scheduled };
   }
 
   function refresh() {
     const query = normalize(search.value.trim());
     let visible = 0;
-    for (const {element, control, text} of rows) {
-      const marked = Boolean(control.value);
-      element.classList.toggle('has-exception', marked);
+    for (const {element, control, planned, text} of rows) {
+      const marked = planned || Boolean(control?.value);
+      element.classList.toggle('has-exception', marked && !planned);
       element.hidden = !text.includes(query) || (onlyExceptions.checked && !marked);
       if (!element.hidden) visible++;
     }
     emptyRoster.hidden = visible > 0;
-    const { exceptions, present } = totals();
+    const { exceptions, scheduled, present } = totals();
     count.querySelector('strong').textContent = `${present} ${present === 1 ? 'presença' : 'presenças'}`;
-    count.querySelector('small').textContent = `${exceptions} ${exceptions === 1 ? 'ocorrência' : 'ocorrências'}`;
+    count.querySelector('small').textContent = `${exceptions} ${exceptions === 1 ? 'ocorrência' : 'ocorrências'} · ${scheduled} do RH`;
   }
 
   filterLabel.hidden = false;
@@ -56,8 +58,8 @@ if (form) {
       save.textContent = 'Salvando…';
       return;
     }
-    const { exceptions, present } = totals();
-    const message = `A chamada será fechada com ${present} ${present === 1 ? 'presença' : 'presenças'} e ${exceptions} ${exceptions === 1 ? 'ocorrência' : 'ocorrências'}.`;
+    const { exceptions, scheduled, present } = totals();
+    const message = `A chamada será fechada com ${present} ${present === 1 ? 'presença' : 'presenças'} e ${exceptions} ${exceptions === 1 ? 'ocorrência' : 'ocorrências'}, além de ${scheduled} ${scheduled === 1 ? 'período do RH' : 'períodos do RH'}.`;
     if (typeof dialog.showModal !== 'function') {
       if (!window.confirm(message)) event.preventDefault();
       else save.disabled = true;
