@@ -1,0 +1,45 @@
+# Controle de Absenteísmo
+
+Aplicação PHP com MySQL para a chamada após o DDS. A liderança acessa pelo crachá e PIN, registra apenas as ocorrências da equipe e fecha a chamada. A gestão acompanha a operação em um painel consolidado.
+
+## Instalação na hospedagem compartilhada
+
+O projeto usa Laravel 12, PHP 8.2 ou superior e MySQL. Ative as extensões exigidas pelo Composer, incluindo PDO MySQL, mbstring, OpenSSL, GD, XML e ZIP.
+
+1. Crie um banco MySQL vazio e um usuário para a aplicação no cPanel. Configure um domínio ou subdomínio HTTPS cuja raiz web aponte para a pasta **public/** do projeto.
+2. No terminal, na raiz do projeto, copie o arquivo de exemplo e instale as dependências.
+
+   ```bash
+   cp .env.example .env
+   composer install --no-dev --optimize-autoloader
+   php artisan key:generate
+   ```
+
+3. Edite o `.env` no servidor. Informe a URL HTTPS, os dados do MySQL e o remetente SMTP. Use `MAIL_SCHEME=smtp` para STARTTLS na porta 587 ou `MAIL_SCHEME=smtps` para TLS implícito na porta 465. Garanta que o PHP possa escrever em `storage/` e `bootstrap/cache/`.
+4. Execute as migrations e crie seu acesso de gestão. O comando solicita a senha no terminal.
+
+   ```bash
+   php artisan migrate --force
+   php artisan attendance:admin SEU_CRACHA 'Seu nome'
+   php artisan optimize
+   ```
+
+5. Entre em **Configuração**, baixe o modelo em **Headcount** e importe a planilha completa. Use **Testar com meu crachá** para escolher uma equipe de homologação. O nome e o crachá do responsável vêm do Excel. O PIN é cadastrado no sistema.
+6. Informe seu e-mail em **Avisos por e-mail**. Feche uma chamada em uma base de homologação e verifique o painel, o horário e a chegada do aviso. Depois configure os destinatários reais, desvincule sua equipe de teste e cadastre os demais líderes.
+
+O procedimento pressupõe um banco vazio. Se uma instalação da versão PHP anterior já tiver dados, preserve uma cópia do banco e planeje a migração desse histórico antes de trocar a aplicação.
+
+## Base de headcount
+
+Preencha a aba **Headcount** com uma pessoa por linha. A primeira linha deve conter as colunas **Chapa**, **Nome**, **Turno**, **Setor**, **Crachá do responsável** e **Responsável**. Formate os crachás como texto no Excel para preservar zeros à esquerda. O turno aceita o código usado pela operação.
+
+Cada importação representa o quadro ativo completo. A chapa atualiza o cadastro do colaborador e o crachá do responsável atualiza o vínculo de equipe. Pessoas ausentes da nova lista saem das próximas chamadas. Os fechamentos anteriores permanecem disponíveis.
+
+## Regras deste pacote
+
+- Cada fechamento é único por equipe, data e turno. Datas disponíveis à liderança incluem o dia corrente e o anterior, para abranger a virada do turno C. A data da chamada é a de início do turno.
+- A equipe do líder vem do cadastro. Folga, DSR e quem está fora da escala precisam ser informados na chamada. O sistema pressupõe presença para quem ficar sem ocorrência no fechamento.
+- O painel conta dias com falta e dias com atestado. O ranking ordena por faltas. A operação visualiza dados das chamadas fechadas, com filtro de turno e período.
+- O importador usa a planilha como cadastro da equipe. As datas históricas da planilha permanecem no arquivo original. Os indicadores do sistema começam nos fechamentos gravados no MySQL.
+- O aviso usa um e-mail agregado por fechamento, sem nomes dos colaboradores. Os destinatários são registrados no momento do fechamento. O painel mostra o estado do envio e permite nova tentativa quando a mensagem ficou pendente ou falhou.
+- Use um repositório privado para o código. Configuração, senhas e dados de colaboradores devem ficar no ambiente autorizado da operação.
