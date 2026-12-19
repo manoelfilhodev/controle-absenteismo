@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
 
-const HEADCOUNT_COLUMNS = ['Chapa', 'Nome', 'Turno', 'Setor', 'Crachá do responsável', 'Responsável'];
+const HEADCOUNT_COLUMNS = ['CHAPA', 'TURNO', 'Admissão', 'Cargo', 'Setor', 'NOME', 'Crachá do responsável', 'Responsável'];
+const HEADCOUNT_REQUIRED = ['CHAPA', 'NOME', 'TURNO', 'SETOR', 'CRACHA DO RESPONSAVEL', 'RESPONSAVEL'];
 
 function spreadsheetKey(string $text): string
 {
@@ -38,7 +39,20 @@ function spreadsheetRows(string $path): array
         if (PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($right)>100) {
             throw new DomainException('A aba de headcount excede o limite de 100 colunas.');
         }
-        return $active->rangeToArray('A1:'.$right.$last, '', false, false);
+        $rows = $active->rangeToArray('A1:'.$right.$last, '', false, false);
+        $columns = array_map(fn($header)=>spreadsheetKey((string)$header), $rows[0] ?? []);
+        $admissionColumn = array_search('ADMISSAO',$columns,true);
+        if ($admissionColumn !== false) {
+            foreach ($rows as $index=>&$row) {
+                if ($index>0 && (is_int($row[$admissionColumn]) || is_float($row[$admissionColumn]))) {
+                    $serial = $row[$admissionColumn];
+                    if ($serial < 1 || $serial >= 2958466) throw new DomainException('Data de admissão inválida na linha '.($index+1).'.');
+                    $row[$admissionColumn] = PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($serial)->format('Y-m-d');
+                }
+            }
+            unset($row);
+        }
+        return $rows;
     } finally {
         $book->disconnectWorksheets();
     }
@@ -46,23 +60,27 @@ function spreadsheetRows(string $path): array
 
 function parseHeadcount(array $rows): array
 {
-    $keys = array_map('spreadsheetKey', HEADCOUNT_COLUMNS);
+    $keys = HEADCOUNT_REQUIRED;
     $header = array_map(fn($value)=>spreadsheetKey((string)$value), array_shift($rows) ?? []);
     $aliases = ['CRACHA'=>'CHAPA','MATRICULA'=>'CHAPA','COLABORADOR'=>'NOME','LOCAL'=>'SETOR',
         'LIDER RESPONSAVEL'=>'RESPONSAVEL','NOME DO RESPONSAVEL'=>'RESPONSAVEL',
         'CHAPA DO RESPONSAVEL'=>'CRACHA DO RESPONSAVEL','CRACHA DO LIDER'=>'CRACHA DO RESPONSAVEL'];
     $header = array_map(fn($value)=>$aliases[$value] ?? $value, $header);
     $positions = [];
-    foreach ($keys as $index=>$key) {
+    foreach ($keys as $key) {
         $matches = array_keys($header,$key,true);
-        if (count($matches)!==1) throw new DomainException('Inclua uma coluna com o nome '.HEADCOUNT_COLUMNS[$index].' na primeira linha.');
+        if (count($matches)!==1) throw new DomainException('Inclua uma coluna com o nome '.$key.' na primeira linha.');
         $positions[] = $matches[0];
     }
+    $admissionColumn = optionalHeadcountColumn($header, 'ADMISSAO');
+    $jobColumn = optionalHeadcountColumn($header, 'CARGO');
     $people = [];
     $teams = [];
     foreach ($rows as $index=>$row) {
         [$badge,$name,$shift,$area,$ownerBadge,$owner] = array_map(fn($column)=>trim((string)($row[$column] ?? '')), $positions);
-        if ($badge==='' && $name==='' && $shift==='' && $area==='' && $ownerBadge==='' && $owner==='') continue;
+        $admission = $admissionColumn===null ? '' : trim((string)($row[$admissionColumn] ?? ''));
+        $job = $jobColumn===null ? '' : trim((string)($row[$jobColumn] ?? ''));
+        if ($badge==='' && $name==='' && $shift==='' && $area==='' && $ownerBadge==='' && $owner==='' && $admission==='' && $job==='') continue;
         $rowNumber = $index+2;
         if (!badge($badge) || !badge($ownerBadge) || $name==='' || $shift==='' || $area==='' || $owner===''
             || mb_strlen($name)>190 || mb_strlen($shift)>16 || mb_strlen($area)>150 || mb_strlen($owner)>150) {
@@ -75,10 +93,31 @@ function parseHeadcount(array $rows): array
             throw new DomainException('O crachá do responsável tem nomes diferentes. Confira a linha '.$rowNumber.'.');
         }
         $teams[$team] = $owner;
-        $people[$key] = [$key,$name,$team,headerCell($shift),$area];
+        if (mb_strlen($job)>150) throw new DomainException('Cargo acima de 150 caracteres na linha '.$rowNumber.'.');
+        $person = [$key,$name,$team,headerCell($shift),$area];
+        if ($admissionColumn!==null) $person['admitted_on'] = headcountAdmission($admission,$rowNumber);
+        if ($jobColumn!==null) $person['job_title'] = $job==='' ? null : $job;
+        $people[$key] = $person;
     }
     if (!$people) throw new DomainException('Nenhum colaborador encontrado.');
     return [$people,$teams];
+}
+
+function optionalHeadcountColumn(array $header, string $name): ?int
+{
+    $matches = array_keys($header,$name,true);
+    if (count($matches)>1) throw new DomainException('Coluna repetida: '.$name.'.');
+    return $matches[0] ?? null;
+}
+
+function headcountAdmission(string $value, int $row): ?string
+{
+    if ($value==='') return null;
+    foreach (['Y-m-d','d/m/Y'] as $format) {
+        $date = DateTimeImmutable::createFromFormat('!'.$format,$value);
+        if ($date && $date->format($format)===$value && (int)$date->format('Y')>=1900) return $date->format('Y-m-d');
+    }
+    throw new DomainException('Data de admissão inválida na linha '.$row.'. Use DD/MM/AAAA.');
 }
 
 function teamNames(PDO $db): array
@@ -99,11 +138,12 @@ function headcountTemplate(): Symfony\Component\HttpFoundation\StreamedResponse
     $sheet->fromArray([HEADCOUNT_COLUMNS]);
     $sheet->freezePane('A2');
     $sheet->setShowGridlines(false);
-    $sheet->getStyle('A1:F1')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
-    $sheet->getStyle('A1:F1')->getFill()->setFillType('solid')->getStartColor()->setRGB('233B50');
+    $sheet->getStyle('A1:H1')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+    $sheet->getStyle('A1:H1')->getFill()->setFillType('solid')->getStartColor()->setRGB('233B50');
     $sheet->getStyle('A:A')->getNumberFormat()->setFormatCode('@');
-    $sheet->getStyle('E:E')->getNumberFormat()->setFormatCode('@');
-    foreach (['A'=>16,'B'=>35,'C'=>14,'D'=>25,'E'=>25,'F'=>35] as $column=>$width) {
+    $sheet->getStyle('G:G')->getNumberFormat()->setFormatCode('@');
+    $sheet->getStyle('C:C')->getNumberFormat()->setFormatCode('dd/mm/yyyy');
+    foreach (['A'=>16,'B'=>14,'C'=>16,'D'=>32,'E'=>25,'F'=>35,'G'=>25,'H'=>35] as $column=>$width) {
         $sheet->getColumnDimension($column)->setWidth($width);
     }
     return response()->streamDownload(

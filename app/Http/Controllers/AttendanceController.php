@@ -138,12 +138,15 @@ class AttendanceController
                 }
                 DB::transaction(function () use ($people,$teamNames,$db): void {
                     DB::table('people')->update(['active'=>false]);
+                    $fields = ['source_key','name','team','shift','area'];
+                    $metadata = array_intersect_key(reset($people), array_flip(['admitted_on','job_title']));
                     $records = array_map(
-                        fn($person)=>array_combine(['source_key','name','team','shift','area','active'],[...$person,true]),
+                        fn($person)=>array_combine($fields,array_slice($person,0,5)) + ['active'=>true]
+                            + array_intersect_key($person,$metadata),
                         array_values($people)
                     );
                     foreach (array_chunk($records,250) as $chunk) {
-                        DB::table('people')->upsert($chunk,['source_key'],['name','team','shift','area','active']);
+                        DB::table('people')->upsert($chunk,['source_key'],['name','team','shift','area','active',...array_keys($metadata)]);
                     }
                     if ($teamNames) {
                         $allNames = $teamNames + teamNames($db);

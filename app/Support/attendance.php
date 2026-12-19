@@ -79,7 +79,7 @@ function readRoster(string $path): array
 
 function shiftRoster(PDO $db, array $user, string $shift): array
 {
-    return sql($db, 'SELECT id,name,area FROM people WHERE active=1 AND team=? AND shift=? ORDER BY name,id',
+    return sql($db, 'SELECT id,name,area,source_key,job_title FROM people WHERE active=1 AND team=? AND shift=? ORDER BY name,id',
         [$user['team'], $shift])->fetchAll();
 }
 

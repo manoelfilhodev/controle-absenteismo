@@ -31,7 +31,7 @@ O procedimento pressupõe um banco vazio. Se uma instalação da versão PHP ant
 
 ## Base de headcount
 
-Preencha a aba **Headcount** com uma pessoa por linha. A primeira linha deve conter as colunas **Chapa**, **Nome**, **Turno**, **Setor**, **Crachá do responsável** e **Responsável**. Formate os crachás como texto no Excel para preservar zeros à esquerda. O turno aceita o código usado pela operação.
+Preencha a aba **Headcount** com uma pessoa por linha. A primeira linha deve conter as colunas **CHAPA**, **TURNO**, **Admissão**, **Cargo**, **Setor**, **NOME**, **Crachá do responsável** e **Responsável**. Admissão aceita uma data do Excel ou texto no formato DD/MM/AAAA. Planilhas anteriores continuam aceitas e preservam Admissão e Cargo quando essas colunas estiverem ausentes. Formate os crachás como texto no Excel para preservar zeros à esquerda. O turno aceita o código usado pela operação.
 
 Cada importação representa o quadro ativo completo. A chapa atualiza o cadastro do colaborador e o crachá do responsável atualiza o vínculo de equipe. Pessoas ausentes da nova lista saem das próximas chamadas. Os fechamentos anteriores permanecem disponíveis.
 
