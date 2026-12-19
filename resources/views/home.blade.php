@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="theme-color" content="#10151d"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=rh-1' }}"><script src="{{ asset('call.js').'?v=rh-1' }}" defer></script>
+<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=quadro-1' }}"><script src="{{ asset('call.js').'?v=quadro-1' }}" defer></script>
 </head>
 <body class="{{ $user ? 'signed-in' : 'sign-in' }}">
 <div class="app-shell">

@@ -175,3 +175,7 @@ th{background:#222c39;color:#c6d2e3;white-space:nowrap;font-size:.82rem}
 .planned-tag{flex-shrink:0;text-align:right}
 .planned-tag small{display:block;color:inherit;font-size:.76rem}
 .leave-search{padding-bottom:.65rem;border-bottom:1px solid var(--line)}
+.headcount-summary .panel-head{margin:.1rem 0 .7rem}
+.headcount-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:1040px){.headcount-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.headcount-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}

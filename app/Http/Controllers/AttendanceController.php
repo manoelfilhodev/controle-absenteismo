@@ -624,6 +624,30 @@ class AttendanceController
         return compact('summary','availableTeams','availableShifts','team','shift','query','roster','teamLabels');
     }
 
+    private function dashboardHeadcount(PDO $db, string $day, string $shift): array
+    {
+        $closedShift = $shift==='' ? '' : ' AND c.shift=?';
+        $rosterShift = $shift==='' ? '' : ' AND p.shift=?';
+        $params = [$day,$day,$day];
+        if ($shift!=='') array_push($params,$shift,$shift);
+        $row = sql($db,"SELECT COUNT(*) AS active,
+                COUNT(p.provider_id) AS third,
+                SUM(CASE WHEN COALESCE(pl.status,logged.status)='FERIAS' THEN 1 ELSE 0 END) AS vacation,
+                SUM(CASE WHEN COALESCE(pl.status,logged.status)='AFASTAMENTO' THEN 1 ELSE 0 END) AS leave_count
+            FROM people p
+            LEFT JOIN planned_leaves pl ON pl.person_id=p.id AND pl.cancelled_at IS NULL
+                AND pl.starts_on<=? AND pl.returns_on>?
+            LEFT JOIN (
+                SELECT a.person_id,MAX(a.status) AS status FROM attendance a
+                JOIN closures c ON c.id=a.closure_id
+                WHERE c.call_day=? $closedShift AND a.status IN ('FERIAS','AFASTAMENTO')
+                GROUP BY a.person_id
+            ) logged ON logged.person_id=p.id
+            WHERE p.active=1 $rosterShift",$params)->fetch();
+        $result = array_map('intval',$row);
+        return $result + ['own'=>$result['active']-$result['third']];
+    }
+
     private function dashboard(PDO $db, Request $request, array $teamLabels): array
     {
         $day = (string)($request->query('day') ?? date('Y-m-d'));
@@ -639,6 +663,7 @@ class AttendanceController
         $shiftWhere = $shift === '' ? '' : ' AND c.shift=?';
         $dailyArgs = $shift === '' ? [$day] : [$day,$shift];
         $rangeArgs = $shift === '' ? [$from,$to] : [$from,$to,$shift];
+        $headcount = $this->dashboardHeadcount($db,$day,$shift);
         $dailyRows = sql($db,"SELECT c.shift,a.status,a.employment_kind,COUNT(*) AS total FROM attendance a JOIN closures c ON c.id=a.closure_id
             WHERE c.call_day=? GROUP BY c.shift,a.status,a.employment_kind ORDER BY c.shift",[$day])->fetchAll();
         $allCounts = [];
@@ -730,6 +755,6 @@ class AttendanceController
         ] + $dayTotals;
         $availableShifts = sql($db,'SELECT shift FROM people UNION SELECT shift FROM closures ORDER BY shift')->fetchAll(PDO::FETCH_COLUMN);
         $delivery = ['disabled'=>'Sem destinatários','pending'=>'Pendente','sending'=>'Em envio','sent'=>'Aceito pelo SMTP','failed'=>'Falhou'];
-        return compact('day','from','to','shift','counts','history','ranking','absent','calls','expected','closed','availableShifts','delivery','teamLabels','onepage','breakdown','totals','dayTotals','windowStart','alerts','alertLimit');
+        return compact('day','from','to','shift','counts','history','ranking','absent','calls','expected','closed','availableShifts','delivery','teamLabels','onepage','breakdown','totals','dayTotals','windowStart','alerts','alertLimit','headcount');
     }
 }

@@ -15,6 +15,22 @@ foreach ($history as $item) {
 <label>Ranking de<input type="date" name="from" value="<?= e($from) ?>"></label>
 <label>Até<input type="date" name="to" value="<?= e($to) ?>"></label>
 <button>Filtrar</button></form>
+<section class="headcount-summary" aria-labelledby="headcount-title">
+<div class="panel-head">
+<div><h2 id="headcount-title">Quadro de colaboradores</h2><p>{{ $shift==='' ? 'Todos os turnos' : 'Turno '.$shift }} · Férias e afastamentos em {{ date('d/m/Y',strtotime($day)) }}</p></div>
+</div>
+<div class="kpis headcount-kpis">
+@foreach ([
+    ['Ativos cadastrados','active','users','metric-focus'],
+    ['Próprios','own','users',''],
+    ['Terceiros','third','users',''],
+    ['Em férias','vacation','calendar',''],
+    ['Afastados','leave_count','medical',''],
+] as [$label,$key,$icon,$class])
+<div class="metric {{ $class }}" data-headcount="{{ $key }}"><span class="metric-label"><x-icon :name="$icon" />{{ $label }}</span><strong>{{ $headcount[$key] }}</strong></div>
+@endforeach
+</div>
+</section>
 <section class="onepage-toolbar" aria-label="Compartilhamento">
 <button type="button" data-onepage="general" hidden><x-icon name="download" /> Onepage geral</button>
 <button type="button" data-onepage="contract" class="quiet" hidden><x-icon name="download" /> Próprios e terceiros</button>
