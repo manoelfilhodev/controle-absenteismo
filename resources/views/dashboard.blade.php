@@ -21,7 +21,9 @@ $chartMax = max([1,...array_values(array_map('array_sum',$dailySeries))]);
 <?php foreach (['Ausências'=>($counts['FALTA']??0)+($counts['ATESTADO']??0), 'Faltas'=>$counts['FALTA']??0,
     'Atestados'=>$counts['ATESTADO']??0,'Presenças'=>$counts['PRESENTE']??0,'Folgas'=>$counts['FOLGA']??0,
     'Chamadas fechadas'=>count($calls)] as $label=>$value): ?>
-<div class="metric <?= $label==='Ausências' ? 'metric-focus' : '' ?>"><span><?= e($label) ?></span><strong><?= e($value) ?></strong></div>
+<div class="metric <?= $label==='Ausências' ? 'metric-focus' : '' ?>"><span class="metric-label"><x-icon :name="match($label) {
+    'Ausências','Faltas'=>'alert','Atestados'=>'medical','Presenças'=>'users','Folgas'=>'calendar',default=>'clipboard',
+}" /><?= e($label) ?></span><strong><?= e($value) ?></strong></div>
 <?php endforeach ?>
 </section>
 <section class="panel trend-panel">

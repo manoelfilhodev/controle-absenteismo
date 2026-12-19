@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=ops-2' }}"><script src="{{ asset('call.js').'?v=ops-2' }}" defer></script>
+<meta charset="utf-8"><meta name="theme-color" content="#10151d"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=dark-1' }}"><script src="{{ asset('call.js').'?v=dark-1' }}" defer></script>
 </head>
 <body class="{{ $user ? 'signed-in' : 'sign-in' }}">
 <div class="app-shell">
@@ -11,18 +11,18 @@
 <a class="brand" href="{{ route('home') }}"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Absenteísmo</span></a>
 <nav class="side-nav" aria-label="Navegação principal">
 @if ($admin)
-<a href="?view=dashboard" @if ($view==='dashboard') aria-current="page" @endif><span class="nav-icon" aria-hidden="true">▦</span>Painel</a>
+<a href="?view=dashboard" @if ($view==='dashboard') aria-current="page" @endif><x-icon name="dashboard" />Painel</a>
 @endif
 @if ($user['team'])
-<a href="?view=call" @if ($view==='call') aria-current="page" @endif><span class="nav-icon" aria-hidden="true">✓</span>Chamada</a>
+<a href="?view=call" @if ($view==='call') aria-current="page" @endif><x-icon name="clipboard" />Chamada</a>
 @endif
 @if ($admin)
-<a href="?view=settings" @if ($view==='settings') aria-current="page" @endif><span class="nav-icon" aria-hidden="true">⚙</span>Configuração</a>
+<a href="?view=settings" @if ($view==='settings') aria-current="page" @endif><x-icon name="settings" />Configuração</a>
 @endif
 </nav>
 <form class="exit-form" method="post" action="{{ route('actions') }}">
 @csrf
-<input type="hidden" name="action" value="logout"><button class="exit-button">Sair</button>
+<input type="hidden" name="action" value="logout"><button class="exit-button"><x-icon name="logout" />Sair</button>
 </form>
 </aside>
 @endif
@@ -66,7 +66,7 @@ elseif ($view==='dashboard' && $admin): echo view('dashboard',$dashboard)->rende
 <input type="hidden" name="action" value="save">
 <input type="hidden" name="day" value="<?= e($day) ?>"><input type="hidden" name="shift" value="<?= e($shift) ?>"><input type="hidden" name="version" value="<?= e(rosterVersion($people)) ?>">
 <div class="call-tools">
-<label>Buscar colaborador<input type="search" id="person-search" placeholder="Nome, chapa, cargo ou setor" autocomplete="off"></label>
+<label>Buscar colaborador<span class="input-icon"><x-icon name="search" /><input type="search" id="person-search" placeholder="Nome, chapa, cargo ou setor" autocomplete="off"></span></label>
 <label class="toggle" id="exceptions-filter" hidden><input type="checkbox" id="only-exceptions"> Só com ocorrência</label>
 </div>
 <p class="empty-list" id="empty-roster" hidden>Nenhum colaborador neste filtro.</p>
@@ -77,7 +77,7 @@ $details = array_filter([$badgeText,$person['job_title'],$person['area']]);
 <li><label><span class="person"><strong><?= e($person['name']) ?></strong><small><?= e(implode(' · ',$details)) ?></small></span>
 <select name="status[<?= e($person['id']) ?>]" aria-label="Ocorrência de <?= e($person['name']) ?>"><option value="">Sem ocorrência</option><?php foreach (STATUSES as $value=>$label): if ($value==='PRESENTE') continue; ?><option value="<?= e($value) ?>"><?= e($label) ?></option><?php endforeach ?></select></label></li>
 <?php endforeach ?></ul>
-<div class="save"><div id="call-count" aria-live="polite"><strong><?= count($people) ?> presenças</strong><small>0 ocorrências registradas</small></div><button type="submit" id="save-call">Salvar chamada</button></div>
+<div class="save"><div id="call-count" aria-live="polite"><strong><?= count($people) ?> presenças</strong><small>0 ocorrências registradas</small></div><button type="submit" id="save-call"><x-icon name="save" />Salvar chamada</button></div>
 <dialog id="confirm-call" aria-labelledby="confirm-title">
 <h2 id="confirm-title">Fechar chamada?</h2><p id="confirm-summary"></p>
 <div class="dialog-actions"><button type="button" class="quiet" id="review-call">Revisar</button><button type="button" id="confirm-save">Confirmar</button></div>

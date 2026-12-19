@@ -1,6 +1,6 @@
 <nav class="settings-tabs" aria-label="Configuração">
-@foreach (['headcount'=>'Headcount','access'=>'Acessos','mail'=>'Notificações'] as $key=>$label)
-<a href="?view=settings&amp;section={{ $key }}" @if ($section===$key) aria-current="page" @endif>{{ $label }}</a>
+@foreach (['headcount'=>['Headcount','sheet'],'access'=>['Acessos','users'],'mail'=>['Notificações','mail']] as $key=>[$label,$icon])
+<a href="?view=settings&amp;section={{ $key }}" @if ($section===$key) aria-current="page" @endif><x-icon :name="$icon" />{{ $label }}</a>
 @endforeach
 </nav>
 
@@ -12,7 +12,7 @@
 @csrf
 <input type="hidden" name="action" value="import">
 <label class="upload-zone"><strong>Planilha de colaboradores</strong><span>Excel .xlsx de até 5 MB</span><input name="roster" type="file" accept=".xlsx,.md" required></label>
-<div class="actions"><button>Importar headcount</button><a class="button quiet" href="{{ route('headcount.template') }}">Baixar modelo</a></div>
+<div class="actions"><button><x-icon name="upload" />Importar headcount</button><a class="button quiet" href="{{ route('headcount.template') }}"><x-icon name="download" />Baixar modelo</a></div>
 </form>
 </section>
 <section class="panel roster-overview">
