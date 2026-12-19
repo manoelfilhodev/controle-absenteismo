@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="theme-color" content="#10151d"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=clientes-2' }}"><script src="{{ asset('call.js').'?v=clientes-2' }}" defer></script>
+<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=equipes-1' }}"><script src="{{ asset('call.js').'?v=equipes-1' }}" defer></script>
 </head>
 <body class="{{ $user ? 'signed-in' : 'sign-in' }}">
 <div class="app-shell">
@@ -12,6 +12,9 @@
 <nav class="side-nav" aria-label="Navegação principal">
 @if ($canView)
 <a href="?view=dashboard" @if (in_array($view,['dashboard','record'],true)) aria-current="page" @endif><x-icon name="dashboard" />Painel</a>
+@endif
+@if ($canCorrect)
+<a href="?view=teams" @if ($view==='teams') aria-current="page" @endif><x-icon name="users" />Equipes</a>
 @endif
 @if ($canLaunch && $user['team'])
 <a href="?view=call" @if ($view==='call') aria-current="page" @endif><x-icon name="clipboard" />Chamada</a>
@@ -32,7 +35,7 @@
 <main class="workspace {{ $view==='call' && $user ? 'call-workspace' : '' }}">
 @if ($user)
 <header class="page-head">
-<h1>{{ ['dashboard'=>'Painel de absenteísmo','settings'=>$admin ? 'Configuração' : 'Usuários','record'=>'Detalhes da chamada','clients'=>'Clientes'][$view] ?? 'Chamada do turno' }}</h1>
+<h1>{{ ['dashboard'=>'Painel de absenteísmo','settings'=>$admin ? 'Configuração' : 'Usuários','record'=>'Detalhes da chamada','clients'=>'Clientes','teams'=>'Equipes'][$view] ?? 'Chamada do turno' }}</h1>
 <span class="account">{{ $client->name }} · {{ $user['name'] }} · {{ $master ? 'Mestre' : (\App\Models\Account::ROLES[$user['role']] ?? '') }}</span>
 </header>
 @endif
@@ -52,6 +55,7 @@
 </form>
 <?php elseif ($view==='settings' && $canRegister): echo view('settings',compact('admin','section','teams','accounts','roles','recipients','user','teamLabels','activePeople','alertLimit','thirdPartyPeople') + (isset($providers) ? compact('providers','provider','providerPeople') : []))->render();
 elseif ($view==='clients' && $master): echo view('clients',compact('clients','client'))->render();
+elseif ($view==='teams' && $canCorrect): echo view('teams',$teamsPage)->render();
 elseif ($view==='dashboard' && $canView): echo view('dashboard',$dashboard)->render();
 elseif ($view==='record' && $canView): echo view('record',compact('closure','punches','correctionHistory','canCorrect','teamLabels'))->render(); ?>
 <?php else: ?>

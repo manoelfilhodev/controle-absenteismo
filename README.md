@@ -76,3 +76,5 @@ Em **Configuração → Terceiros**, o administrador cadastra a prestadora e imp
 A chamada reúne próprios e terceiros da equipe em uma única lista. No painel, **Onepage geral** consolida o total, e **Próprios e terceiros** mostra as duas apurações separadas, com taxa por turno em cada grupo. O vínculo é guardado no fechamento. Registros anteriores à inclusão de terceiros são tratados como próprios.
 
 Ao zerar, são apagados os lançamentos, as correções e o headcount do cliente selecionado. As empresas terceiras cadastradas, as contas e as preferências permanecem para uso na próxima importação.
+
+A tela **Equipes** mostra todo o efetivo ativo do cliente atual para administrador, gerente, coordenador e supervisor. Filtros por turno, equipe e colaborador ajudam a localizar próprios e terceiros. O mestre usa **Clientes** para mudar de base.

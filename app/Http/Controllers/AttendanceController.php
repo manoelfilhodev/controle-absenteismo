@@ -37,11 +37,13 @@ class AttendanceController
         $views = array_filter([
             $canView ? 'dashboard' : null,
             $canView ? 'record' : null,
+            $canCorrect ? 'teams' : null,
             $canRegister ? 'settings' : null,
             $canLaunch ? 'call' : null,
             $master ? 'clients' : null,
         ]);
         $requestedView = $request->query('view');
+        if ($requestedView==='teams' && $user) Gate::authorize('correct-attendance');
         $view = in_array($requestedView,$views,true) ? $requestedView : ($canView ? 'dashboard' : 'call');
         $flash = session('message');
         $teamLabels = $user ? teamNames($db) : [];
@@ -66,6 +68,8 @@ class AttendanceController
                     ->orderBy('name')->orderBy('id')->paginate(30)->withQueryString() : null;
                 $data += compact('providers','provider','providerPeople');
             }
+        } elseif ($view==='teams') {
+            $data['teamsPage'] = $this->teams($request,$teamLabels);
         } elseif ($view==='dashboard') {
             $data['dashboard'] = $this->dashboard($db,$request,$teamLabels) + compact('admin','canCorrect');
         } elseif ($view==='record') {
@@ -528,6 +532,40 @@ class AttendanceController
                     ->where('active',true)->where('role','leader')->update(['team'=>$teamId]);
             }
         }
+    }
+
+    private function teams(Request $request, array $teamLabels): array
+    {
+        $active = DB::table('people')->where('people.active',true);
+        $summary = (clone $active)
+            ->select('people.team','people.shift')
+            ->selectRaw('COUNT(*) AS total, SUM(CASE WHEN provider_id IS NOT NULL THEN 1 ELSE 0 END) AS third')
+            ->groupBy('people.team','people.shift')->orderBy('people.shift')->orderBy('people.team')->get();
+        $availableTeams = $summary->pluck('team')->unique()->sortBy(fn($team)=>teamName($teamLabels,$team));
+        $availableShifts = $summary->pluck('shift')->unique();
+        $team = $request->query('team','');
+        $shift = $request->query('shift','');
+        $team = is_string($team) && $availableTeams->containsStrict($team) ? $team : '';
+        $shift = is_string($shift) && $availableShifts->containsStrict($shift) ? $shift : '';
+        $query = $request->query('q','');
+        $query = is_string($query) ? mb_substr(trim($query),0,120) : '';
+        $summary = $summary->filter(fn($group)=>($team==='' || $group->team===$team)
+            && ($shift==='' || $group->shift===$shift));
+        if ($team!=='') $active->where('people.team',$team);
+        if ($shift!=='') $active->where('people.shift',$shift);
+        $active->leftJoin('providers','providers.id','=','people.provider_id');
+        if ($query!=='') {
+            $search = '%'.$query.'%';
+            $active->where(function ($builder) use ($search): void {
+                $builder->whereLike('people.name',$search)->orWhereLike('people.person_badge',$search)
+                    ->orWhereLike('people.area',$search)->orWhereLike('people.job_title',$search)
+                    ->orWhereLike('providers.name',$search);
+            });
+        }
+        $roster = $active->orderBy('people.shift')->orderBy('people.team')->orderBy('people.name')->orderBy('people.id')
+            ->paginate(35,['people.name','people.person_badge','people.team','people.shift','people.area',
+                'people.job_title','providers.name as provider_name'])->withQueryString();
+        return compact('summary','availableTeams','availableShifts','team','shift','query','roster','teamLabels');
     }
 
     private function dashboard(PDO $db, Request $request, array $teamLabels): array
