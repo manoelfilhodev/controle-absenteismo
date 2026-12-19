@@ -43,3 +43,14 @@ Cada importação representa o quadro ativo completo. A chapa atualiza o cadastr
 - O importador usa a planilha como cadastro da equipe. As datas históricas da planilha permanecem no arquivo original. Os indicadores do sistema começam nos fechamentos gravados no MySQL.
 - O aviso usa um e-mail agregado por fechamento, sem nomes dos colaboradores. Os destinatários são registrados no momento do fechamento. O painel mostra o estado do envio e permite nova tentativa quando a mensagem ficou pendente ou falhou.
 - Use um repositório privado para o código. Configuração, senhas e dados de colaboradores devem ficar no ambiente autorizado da operação.
+
+## Perfis e fechamento
+
+- **Líder:** lança e fecha a chamada da equipe vinculada ao crachá.
+- **Supervisor, coordenador e gerente:** consultam o painel e corrigem chamadas fechadas.
+- **RH:** consulta chamadas e cadastra usuários operacionais e de RH.
+- **Administrador:** configura a operação, corrige chamadas e cadastra todos os perfis, inclusive outros administradores.
+
+Para corrigir, abra o dia e o turno no **Painel**, localize a equipe em **Fechamentos do dia** e clique em **Ver ou corrigir**. O motivo é obrigatório e o histórico guarda a situação anterior, a nova situação, quem fez a alteração e quando.
+
+Use **Gerar onepage** no painel para exportar o dia e o turno selecionados como imagem PNG. Em dispositivos que oferecem compartilhamento de arquivos, escolha o WhatsApp no menu do sistema. O botão **Baixar PNG** permite anexar a imagem manualmente. O resumo apresenta apenas totais.

@@ -21,21 +21,44 @@ class AttendanceController
         $db = DB::connection()->getPdo();
         $account = $request->user();
         $user = $account?->active ? $account->toArray() : false;
-        $admin = $user && $user['role']==='admin';
-        $view = $admin ? $request->query('view', $user['team'] ? 'call' : 'dashboard') : 'call';
+        $admin = Gate::allows('manage-attendance');
+        $canView = Gate::allows('view-attendance');
+        $canRegister = Gate::allows('register-accounts');
+        $canCorrect = Gate::allows('correct-attendance');
+        $canLaunch = $user && ($user['role']==='leader' || $admin);
+        $views = array_filter([
+            $canView ? 'dashboard' : null,
+            $canView ? 'record' : null,
+            $canRegister ? 'settings' : null,
+            $canLaunch ? 'call' : null,
+        ]);
+        $requestedView = $request->query('view');
+        $view = in_array($requestedView,$views,true) ? $requestedView : ($canView ? 'dashboard' : 'call');
         $flash = session('message');
         $teamLabels = $user ? teamNames($db) : [];
-        $data = compact('user','admin','view','flash','teamLabels');
-        if ($admin && $view==='settings') {
+        $data = compact('user','admin','view','flash','teamLabels','canView','canRegister','canCorrect','canLaunch');
+        if ($view==='settings') {
             $teams = sql($db,"SELECT DISTINCT team FROM people WHERE active=1 AND team<>'Sem líder cadastrado' ORDER BY team")->fetchAll(PDO::FETCH_COLUMN);
-            $leaders = sql($db,"SELECT id,badge,name,team FROM accounts WHERE role='leader' AND active=1 ORDER BY name")->fetchAll();
-            $recipients = json_decode(sql($db,"SELECT value FROM settings WHERE name='recipients'")->fetchColumn() ?: '[]',true);
+            $accounts = sql($db,"SELECT id,badge,name,team,role FROM accounts WHERE active=1 ORDER BY name")->fetchAll();
+            $roles = $admin ? Account::ROLES : array_diff_key(Account::ROLES,['admin'=>true]);
+            $recipients = $admin ? json_decode(sql($db,"SELECT value FROM settings WHERE name='recipients'")->fetchColumn() ?: '[]',true) : [];
             $section = $request->query('section', 'headcount');
-            $section = in_array($section,['headcount','access','mail'],true) ? $section : 'headcount';
-            $activePeople = DB::table('people')->where('active',true)->count();
-            $data += compact('teams','leaders','recipients','section','activePeople');
-        } elseif ($admin && $view==='dashboard') {
-            $data['dashboard'] = $this->dashboard($db,$request,$teamLabels);
+            $section = $admin ? (in_array($section,['headcount','access','mail'],true) ? $section : 'headcount') : 'access';
+            $activePeople = $admin ? DB::table('people')->where('active',true)->count() : 0;
+            $data += compact('teams','accounts','roles','recipients','section','activePeople');
+        } elseif ($view==='dashboard') {
+            $data['dashboard'] = $this->dashboard($db,$request,$teamLabels) + compact('admin','canCorrect');
+        } elseif ($view==='record') {
+            $id = (int)$request->query('id');
+            $closure = sql($db,'SELECT * FROM closures WHERE id=?',[$id])->fetch();
+            abort_unless($closure,404);
+            $punches = sql($db,'SELECT a.*,COALESCE(c.last_id,0) AS last_correction FROM attendance a
+                LEFT JOIN (SELECT person_id,MAX(id) AS last_id FROM attendance_corrections WHERE closure_id=? GROUP BY person_id) c
+                ON c.person_id=a.person_id WHERE a.closure_id=? ORDER BY a.person_name,a.person_id',[$id,$id])->fetchAll();
+            $correctionHistory = sql($db,'SELECT c.*,a.person_name FROM attendance_corrections c
+                JOIN attendance a ON a.closure_id=c.closure_id AND a.person_id=c.person_id
+                WHERE c.closure_id=? ORDER BY c.id DESC',[$id])->fetchAll();
+            $data += compact('closure','punches','correctionHistory');
         } elseif ($user) {
             $today = date('Y-m-d');
             $days = [$today,date('Y-m-d',strtotime('-1 day'))];
@@ -73,6 +96,7 @@ class AttendanceController
         $db = DB::connection()->getPdo();
         $user = $account->toArray();
         if ($action === 'save') {
+            abort_unless($account->role==='leader' || $account->role==='admin',403);
             $request->validate(['day'=>'required|string','shift'=>'required|string|max:16',
                 'version'=>'required|string|size:64','status'=>'sometimes|array','status.*'=>'nullable|string']);
             $day = $request->input('day');
@@ -90,8 +114,94 @@ class AttendanceController
             sendNotice($db,$id);
             return $this->message('Chamada salva. As presenças foram confirmadas.', $back);
         }
+        if ($action==='correct') {
+            Gate::authorize('correct-attendance');
+            return $this->correct($request,$user);
+        }
+        if ($action==='register') {
+            Gate::authorize('register-accounts');
+            return $this->register($request,$user);
+        }
         Gate::authorize('manage-attendance');
         return $this->manage($request,$db,$user,$action,$input);
+    }
+
+    private function register(Request $request, array $user): RedirectResponse
+    {
+        $section = '?view=settings&section=access';
+        $allowed = $user['role']==='admin' ? Account::ROLES : array_diff_key(Account::ROLES,['admin'=>true]);
+        $values = $request->validate([
+            'badge'=>'required|string|regex:/^[0-9]{1,20}$/D',
+            'name'=>'required|string|max:190',
+            'role'=>['required',\Illuminate\Validation\Rule::in(array_keys($allowed))],
+            'pin'=>'required|string|max:72',
+            'team'=>'nullable|string|max:190',
+        ]);
+        $role = $values['role'];
+        $secret = $values['pin'];
+        $team = null;
+        if ($role==='leader') {
+            if (!preg_match('/^[0-9]{6,12}$/D',$secret)) return $this->message('Para líder, informe um PIN de 6 a 12 números.',$section);
+            $team = $values['team'] ?? null;
+            if (!$team || !DB::table('people')->where('team',$team)->where('active',true)->exists()) {
+                return $this->message('Selecione uma equipe ativa para o líder.',$section);
+            }
+            if (str_starts_with($team,'responsavel:') && $team!=='responsavel:'.$values['badge']) {
+                return $this->message('Use o crachá do responsável informado no Excel.',$section);
+            }
+        } elseif (strlen($secret)<12 || strlen($secret)>72) {
+            return $this->message('Informe uma senha de 12 a 72 caracteres para este perfil.',$section);
+        }
+        try {
+            DB::transaction(function () use ($values,$role,$secret,$team,$user): void {
+                $existing = Account::where('badge',$values['badge'])->lockForUpdate()->first();
+                if ($existing && ($existing->active || $existing->role!==$role || $user['role']!=='admin')) {
+                    throw new DomainException('Já existe um cadastro com esse crachá.');
+                }
+                $account = $existing ?? new Account(['badge'=>$values['badge']]);
+                $account->fill(['name'=>$values['name'],'role'=>$role,'team'=>$team,
+                    'secret_hash'=>Hash::make($secret),'active'=>true])->save();
+            },3);
+        } catch (DomainException $error) {
+            return $this->message($error->getMessage(),$section);
+        } catch (\Illuminate\Database\UniqueConstraintViolationException $error) {
+            return $this->message('Já existe um cadastro com esse crachá ou equipe.',$section);
+        }
+        return $this->message('Usuário cadastrado.',$section);
+    }
+
+    private function correct(Request $request, array $user): RedirectResponse
+    {
+        $values = $request->validate([
+            'id'=>'required|integer|min:1','person_id'=>'required|integer|min:1',
+            'last_correction'=>'required|integer|min:0',
+            'status'=>['required',\Illuminate\Validation\Rule::in(array_keys(STATUSES))],
+            'reason'=>'required|string|max:500',
+        ]);
+        $back = '?view=record&id='.$values['id'];
+        try {
+            DB::transaction(function () use ($values,$user): void {
+                $punch = DB::table('attendance')->where('closure_id',$values['id'])
+                    ->where('person_id',$values['person_id']);
+                $current = (clone $punch)->lockForUpdate()->first();
+                abort_unless($current,404);
+                $latest = DB::table('attendance_corrections')->where('closure_id',$values['id'])
+                    ->where('person_id',$values['person_id'])->orderByDesc('id')->lockForUpdate()->value('id');
+                if ((int)$latest!==(int)$values['last_correction']) {
+                    throw new DomainException('Esse lançamento foi corrigido por outro usuário. Confira o histórico antes de editar.');
+                }
+                if ($current->status===$values['status']) throw new DomainException('Selecione uma situação diferente para corrigir.');
+                $punch->update(['status'=>$values['status']]);
+                DB::table('attendance_corrections')->insert([
+                    'closure_id'=>$values['id'],'person_id'=>$values['person_id'],'author_id'=>$user['id'],
+                    'author_name'=>$user['name'],'previous_status'=>$current->status,'new_status'=>$values['status'],
+                    'reason'=>$values['reason'],'corrected_at'=>gmdate('Y-m-d H:i:s'),
+                ]);
+            },3);
+        } catch (DomainException $error) {
+            return $this->message($error->getMessage(),$back);
+        }
+        return $this->message('Correção registrada no histórico.',$back);
     }
 
     private function login(Request $request): RedirectResponse
@@ -121,7 +231,7 @@ class AttendanceController
     private function manage(Request $request, PDO $db, array $user, string $action, array $input): RedirectResponse
     {
         $section = match ($action) {
-            'bind','unbind','leader','disable' => 'access',
+            'bind','unbind','disable' => 'access',
             'recipients' => 'mail',
             default => 'headcount',
         };
@@ -180,33 +290,12 @@ class AttendanceController
                 sql($db,"UPDATE accounts SET active=0,team=NULL WHERE id=? AND role='leader'", [(int)($input['id'] ?? 0)]);
                 return $this->message('Acesso do líder desativado.', $settingsPage);
             }
-            if ($action === 'bind' || $action === 'leader') {
+            if ($action === 'bind') {
                 $team = trim((string)($input['team'] ?? ''));
                 if (!sql($db,'SELECT 1 FROM people WHERE team=? AND active=1 LIMIT 1', [$team])->fetchColumn()) {
                     throw new DomainException('Selecione uma equipe cadastrada.');
                 }
-                if ($action === 'bind') {
-                    sql($db,'UPDATE accounts SET team=? WHERE id=?', [$team,$user['id']]);
-                } else {
-                    $badge = trim((string)($input['badge'] ?? ''));
-                    $name = trim((string)($input['name'] ?? ''));
-                    $pin = (string)($input['pin'] ?? '');
-                    if (!badge($badge) || $name === '' || mb_strlen($name)>190 || !preg_match('/^[0-9]{6,12}$/D', $pin)) {
-                        throw new DomainException('Informe crachá, nome e PIN de 6 a 12 números.');
-                    }
-                    if (str_starts_with($team,'responsavel:') && $team!=='responsavel:'.$badge) {
-                        throw new DomainException('Use o crachá do responsável informado no Excel para esta equipe.');
-                    }
-                    $existing = sql($db,'SELECT id,role,active FROM accounts WHERE badge=?',[$badge])->fetch();
-                    $hash = Hash::make($pin);
-                    if ($existing && $existing['role']==='leader' && !$existing['active']) {
-                        sql($db,'UPDATE accounts SET name=?,secret_hash=?,team=?,active=1 WHERE id=?',
-                            [$name,$hash,$team,$existing['id']]);
-                    } else {
-                        sql($db,"INSERT INTO accounts (badge,name,secret_hash,role,team) VALUES (?,?,?,'leader',?)",
-                            [$badge,$name,$hash,$team]);
-                    }
-                }
+                sql($db,'UPDATE accounts SET team=? WHERE id=?', [$team,$user['id']]);
                 return $this->message('Acesso da equipe configurado.', $settingsPage);
             }
             if ($action === 'recipients') {
@@ -247,8 +336,15 @@ class AttendanceController
         $shiftWhere = $shift === '' ? '' : ' AND c.shift=?';
         $dailyArgs = $shift === '' ? [$day] : [$day,$shift];
         $rangeArgs = $shift === '' ? [$from,$to] : [$from,$to,$shift];
-        $counts = sql($db,"SELECT a.status,COUNT(*) AS total FROM attendance a JOIN closures c ON c.id=a.closure_id
-            WHERE c.call_day=? $shiftWhere GROUP BY a.status",$dailyArgs)->fetchAll(PDO::FETCH_KEY_PAIR);
+        $dailyRows = sql($db,"SELECT c.shift,a.status,COUNT(*) AS total FROM attendance a JOIN closures c ON c.id=a.closure_id
+            WHERE c.call_day=? $shiftWhere GROUP BY c.shift,a.status ORDER BY c.shift",$dailyArgs)->fetchAll();
+        $counts = [];
+        $byShift = [];
+        foreach ($dailyRows as $row) {
+            $total = (int)$row['total'];
+            $counts[$row['status']] = ($counts[$row['status']] ?? 0) + $total;
+            $byShift[$row['shift']][$row['status']] = $total;
+        }
         $history = sql($db,"SELECT c.call_day,c.shift,COUNT(DISTINCT c.id) AS teams,
             SUM(a.status='FALTA') AS faltas,SUM(a.status='ATESTADO') AS atestados
             FROM closures c JOIN attendance a ON a.closure_id=c.id
@@ -264,8 +360,37 @@ class AttendanceController
         $expected = sql($db,'SELECT DISTINCT team,shift FROM people WHERE active=1 '.($shift===''?'':'AND shift=?').' ORDER BY shift,team',$shift===''?[]:[$shift])->fetchAll();
         $closed = [];
         foreach ($calls as $call) $closed[$call['team']][$call['shift']] = true;
+        $shiftClosures = array_count_values(array_column($calls,'shift'));
+        $pending = [];
+        if ($day===date('Y-m-d')) {
+            foreach ($expected as $team) {
+                if (!isset($closed[$team['team']][$team['shift']])) {
+                    $pending[$team['shift']] = ($pending[$team['shift']] ?? 0) + 1;
+                }
+            }
+        }
+        $onepageShifts = array_keys($byShift + $shiftClosures + $pending);
+        sort($onepageShifts,SORT_NATURAL);
+        $onepage = [
+            'day'=>$day,
+            'shift'=>$shift,
+            'present'=>$counts['PRESENTE'] ?? 0,
+            'absent'=>($counts['FALTA'] ?? 0) + ($counts['ATESTADO'] ?? 0),
+            'faltas'=>$counts['FALTA'] ?? 0,
+            'atestados'=>$counts['ATESTADO'] ?? 0,
+            'folgas'=>$counts['FOLGA'] ?? 0,
+            'closed'=>count($calls),
+            'pending'=>$day===date('Y-m-d') ? array_sum($pending) : null,
+            'breakdown'=>array_map(fn($item)=>[
+                'shift'=>(string)$item,
+                'present'=>$byShift[$item]['PRESENTE'] ?? 0,
+                'faltas'=>$byShift[$item]['FALTA'] ?? 0,
+                'atestados'=>$byShift[$item]['ATESTADO'] ?? 0,
+                'closed'=>$shiftClosures[$item] ?? 0,
+            ],$onepageShifts),
+        ];
         $availableShifts = $db->query('SELECT shift FROM people UNION SELECT shift FROM closures ORDER BY shift')->fetchAll(PDO::FETCH_COLUMN);
         $delivery = ['disabled'=>'Sem destinatários','pending'=>'Pendente','sending'=>'Em envio','sent'=>'Aceito pelo SMTP','failed'=>'Falhou'];
-        return compact('day','from','to','shift','counts','history','ranking','absent','calls','expected','closed','availableShifts','delivery','teamLabels');
+        return compact('day','from','to','shift','counts','history','ranking','absent','calls','expected','closed','availableShifts','delivery','teamLabels','onepage');
     }
 }

@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="theme-color" content="#10151d"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=dark-1' }}"><script src="{{ asset('call.js').'?v=dark-1' }}" defer></script>
+<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=perfis-1' }}"><script src="{{ asset('call.js').'?v=perfis-1' }}" defer></script>
 </head>
 <body class="{{ $user ? 'signed-in' : 'sign-in' }}">
 <div class="app-shell">
@@ -10,14 +10,14 @@
 <aside class="sidebar">
 <a class="brand" href="{{ route('home') }}"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Absenteísmo</span></a>
 <nav class="side-nav" aria-label="Navegação principal">
-@if ($admin)
-<a href="?view=dashboard" @if ($view==='dashboard') aria-current="page" @endif><x-icon name="dashboard" />Painel</a>
+@if ($canView)
+<a href="?view=dashboard" @if (in_array($view,['dashboard','record'],true)) aria-current="page" @endif><x-icon name="dashboard" />Painel</a>
 @endif
-@if ($user['team'])
+@if ($canLaunch && $user['team'])
 <a href="?view=call" @if ($view==='call') aria-current="page" @endif><x-icon name="clipboard" />Chamada</a>
 @endif
-@if ($admin)
-<a href="?view=settings" @if ($view==='settings') aria-current="page" @endif><x-icon name="settings" />Configuração</a>
+@if ($canRegister)
+<a href="?view=settings" @if ($view==='settings') aria-current="page" @endif><x-icon name="settings" />{{ $admin ? 'Configuração' : 'Usuários' }}</a>
 @endif
 </nav>
 <form class="exit-form" method="post" action="{{ route('actions') }}">
@@ -29,8 +29,8 @@
 <main class="workspace {{ $view==='call' && $user ? 'call-workspace' : '' }}">
 @if ($user)
 <header class="page-head">
-<h1>{{ ['dashboard'=>'Painel de absenteísmo','settings'=>'Configuração'][$view] ?? 'Chamada do turno' }}</h1>
-<span class="account">{{ $user['name'] }}</span>
+<h1>{{ ['dashboard'=>'Painel de absenteísmo','settings'=>$admin ? 'Configuração' : 'Usuários','record'=>'Detalhes da chamada'][$view] ?? 'Chamada do turno' }}</h1>
+<span class="account">{{ $user['name'] }} · {{ \App\Models\Account::ROLES[$user['role']] ?? '' }}</span>
 </header>
 @endif
 @if ($flash)<p class="message" role="status">{{ $flash }}</p>@endif
@@ -46,8 +46,9 @@
 <label>PIN ou senha<input name="password" type="password" autocomplete="current-password" maxlength="72" required></label>
 <button>Entrar</button>
 </form>
-<?php elseif ($view==='settings' && $admin): echo view('settings',compact('section','teams','leaders','recipients','user','teamLabels','activePeople'))->render();
-elseif ($view==='dashboard' && $admin): echo view('dashboard',$dashboard)->render(); ?>
+<?php elseif ($view==='settings' && $canRegister): echo view('settings',compact('admin','section','teams','accounts','roles','recipients','user','teamLabels','activePeople'))->render();
+elseif ($view==='dashboard' && $canView): echo view('dashboard',$dashboard)->render();
+elseif ($view==='record' && $canView): echo view('record',compact('closure','punches','correctionHistory','canCorrect','teamLabels'))->render(); ?>
 <?php else: ?>
 <section class="panel call-panel">
 <div class="team-head"><div><span class="section-label">Equipe</span><h2><?= e(teamName($teamLabels,$user['team']) ?: 'Equipe sem vínculo') ?></h2></div>

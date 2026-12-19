@@ -70,3 +70,28 @@ if (form) {
 
   refresh();
 }
+
+const accountRole = document.querySelector('#account-role');
+if (accountRole) {
+  const teamLabel = document.querySelector('#account-team');
+  const team = teamLabel.querySelector('select');
+  const secret = document.querySelector('#account-secret');
+  const secretLabel = document.querySelector('#account-secret-label');
+  const help = document.querySelector('#account-secret-help');
+  const updateAccountForm = () => {
+    const leader = accountRole.value === 'leader';
+    teamLabel.hidden = !leader;
+    team.disabled = !leader;
+    team.required = leader;
+    secret.inputMode = leader ? 'numeric' : 'text';
+    secret.minLength = leader ? 6 : 12;
+    secret.maxLength = leader ? 12 : 72;
+    secretLabel.textContent = leader ? 'PIN individual' : 'Senha inicial';
+    help.textContent = leader ? 'Use de 6 a 12 dígitos.' : 'Use pelo menos 12 caracteres.';
+  };
+  accountRole.addEventListener('change', () => {
+    secret.value = '';
+    updateAccountForm();
+  });
+  updateAccountForm();
+}

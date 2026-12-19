@@ -149,3 +149,17 @@ th{background:#222c39;color:#c6d2e3;white-space:nowrap;font-size:.82rem}
   .roster select{width:100%}
   .filters label{flex:1 1 7.5rem}
 }
+.onepage-toolbar{display:flex;justify-content:flex-end;margin:0 0 .75rem}
+#onepage-dialog{width:min(38rem,calc(100vw - 1.5rem));max-height:calc(100dvh - 1.5rem);overflow:auto}
+#onepage-dialog .panel-head{align-items:center;margin-bottom:.5rem}
+#onepage-dialog h2{margin:0}
+#onepage-message{margin:0 0 .65rem}
+#onepage-preview{display:block;width:auto;height:auto;max-width:100%;max-height:53dvh;margin:auto;border:1px solid var(--line);border-radius:9px}
+.record-list{display:grid;gap:.6rem}
+.roster-record{border:1px solid var(--line);border-radius:10px;padding:.65rem .8rem}
+.record-summary{display:flex;align-items:start;justify-content:space-between;gap:.65rem}
+.record-summary p{font-size:.85rem}
+.roster-record details{margin-top:.45rem}
+.roster-record summary{color:var(--brand);font-weight:650;cursor:pointer;min-height:44px;padding:.6rem 0}
+.roster-record form{padding-top:.45rem}
+#account-secret-help{font-size:.82rem;margin-top:.5rem}

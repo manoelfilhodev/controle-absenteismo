@@ -6,6 +6,17 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 
 class Account extends Authenticatable
 {
+    public const ROLES = [
+        'leader'=>'Líder',
+        'supervisor'=>'Supervisor',
+        'coordinator'=>'Coordenador',
+        'manager'=>'Gerente',
+        'hr'=>'RH',
+        'admin'=>'Administrador',
+    ];
+
+    public const CORRECTION_ROLES = ['admin','manager','coordinator','supervisor'];
+
     public $timestamps = false;
     protected $guarded = ['id'];
     protected $hidden = ['secret_hash'];

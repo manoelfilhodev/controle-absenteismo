@@ -1,8 +1,10 @@
+@if ($admin)
 <nav class="settings-tabs" aria-label="Configuração">
 @foreach (['headcount'=>['Headcount','sheet'],'access'=>['Acessos','users'],'mail'=>['Notificações','mail']] as $key=>[$label,$icon])
 <a href="?view=settings&amp;section={{ $key }}" @if ($section===$key) aria-current="page" @endif><x-icon :name="$icon" />{{ $label }}</a>
 @endforeach
 </nav>
+@endif
 
 @if ($section==='headcount')
 <div class="settings-layout">
@@ -23,19 +25,22 @@
 @elseif ($section==='access')
 <div class="settings-layout">
 <section class="panel feature-panel">
-<h2>Adicionar líder</h2><p>Vincule o crachá do responsável à equipe para liberar a chamada.</p>
+<h2>Cadastrar usuário</h2><p>Escolha o perfil de acesso de acordo com a função.</p>
 <form method="post" action="{{ route('actions') }}">
 @csrf
-<input type="hidden" name="action" value="leader">
-<label>Equipe<select name="team" required><option value="">Selecione a equipe</option>@foreach ($teams as $team)<option value="{{ $team }}">{{ teamName($teamLabels,$team) }}</option>@endforeach</select></label>
+<input type="hidden" name="action" value="register">
+<label>Perfil<select id="account-role" name="role" required>@foreach ($roles as $key=>$label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select></label>
+<label id="account-team">Equipe do líder<select name="team"><option value="">Selecione a equipe</option>@foreach ($teams as $team)<option value="{{ $team }}">{{ teamName($teamLabels,$team) }}</option>@endforeach</select></label>
 <label>Nome<input name="name" maxlength="190" required></label>
 <div class="form-pair">
 <label>Crachá<input name="badge" inputmode="numeric" autocomplete="off" maxlength="20" required></label>
-<label>PIN individual<input name="pin" inputmode="numeric" autocomplete="new-password" type="password" minlength="6" maxlength="12" required></label>
+<label><span id="account-secret-label">PIN ou senha</span><input name="pin" id="account-secret" autocomplete="new-password" type="password" minlength="6" maxlength="72" required></label>
 </div>
-<div class="actions"><button>Cadastrar líder</button></div>
+<p id="account-secret-help">Use PIN de 6 a 12 dígitos para líder e senha de pelo menos 12 caracteres para os demais perfis.</p>
+<div class="actions"><button>Cadastrar usuário</button></div>
 </form>
 </section>
+@if ($admin)
 <section class="panel">
 <h2>Chamada de teste</h2>
 <p>{{ $user['team'] ? 'Equipe vinculada: '.teamName($teamLabels,$user['team']).'.' : 'Vincule uma equipe ao seu crachá para testar o fluxo.' }}</p>
@@ -52,18 +57,24 @@
 </form>
 @endif
 </section>
+@endif
 </div>
-<section class="panel"><h2>Líderes com acesso</h2>
-@if ($leaders)
-<div class="table"><table><thead><tr><th>Líder</th><th>Crachá</th><th>Equipe</th><th>Acesso</th></tr></thead><tbody>
-@foreach ($leaders as $leader)
-<tr><td>{{ $leader['name'] }}</td><td>{{ $leader['badge'] }}</td><td>{{ teamName($teamLabels,$leader['team']) }}</td><td><form method="post" action="{{ route('actions') }}">
+<section class="panel"><h2>Usuários ativos</h2>
+@if ($accounts)
+<div class="table"><table><thead><tr><th>Nome</th><th>Crachá</th><th>Perfil</th><th>Equipe</th>@if ($admin)<th>Acesso</th>@endif</tr></thead><tbody>
+@foreach ($accounts as $account)
+<tr><td>{{ $account['name'] }}</td><td>{{ $account['badge'] }}</td>
+<td>{{ \App\Models\Account::ROLES[$account['role']] ?? $account['role'] }}</td><td>{{ teamName($teamLabels,$account['team']) ?: '—' }}</td>
+@if ($admin)
+<td>@if ($account['role']==='leader')<form method="post" action="{{ route('actions') }}">
 @csrf
-<input type="hidden" name="action" value="disable"><input type="hidden" name="id" value="{{ $leader['id'] }}"><button class="quiet">Desativar</button></form></td></tr>
+<input type="hidden" name="action" value="disable"><input type="hidden" name="id" value="{{ $account['id'] }}"><button class="quiet">Desativar</button></form>@endif</td>
+@endif
+</tr>
 @endforeach
 </tbody></table></div>
 @else
-<p>Nenhum líder cadastrado.</p>
+<p>Nenhum usuário ativo.</p>
 @endif
 </section>
 @else
