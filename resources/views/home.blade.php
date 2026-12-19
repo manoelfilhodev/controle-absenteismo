@@ -2,64 +2,55 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=mobile-1' }}"><script src="{{ asset('call.js').'?v=mobile-1' }}" defer></script>
+<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=ops-2' }}"><script src="{{ asset('call.js').'?v=ops-2' }}" defer></script>
 </head>
-<body>
-<header><div><span>CONTROLE DE ABSENTEÍSMO</span><h1><?= !$user ? 'Chamada do turno' : e(['dashboard'=>'Absenteísmo', 'settings'=>'Configuração'][$view] ?? 'Chamada do turno') ?></h1></div></header>
-<main class="<?= $admin && $view!=='call' ? 'wide' : '' ?>">
-<?php if ($flash): ?><p class="message" role="status"><?= e($flash) ?></p><?php endif ?>
-@if ($errors->any())
-<p class="message" role="alert">Confira os campos informados e tente novamente.</p>
+<body class="{{ $user ? 'signed-in' : 'sign-in' }}">
+<div class="app-shell">
+@if ($user)
+<aside class="sidebar">
+<a class="brand" href="{{ route('home') }}"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Absenteísmo</span></a>
+<nav class="side-nav" aria-label="Navegação principal">
+@if ($admin)
+<a href="?view=dashboard" @if ($view==='dashboard') aria-current="page" @endif><span class="nav-icon" aria-hidden="true">▦</span>Painel</a>
 @endif
+@if ($user['team'])
+<a href="?view=call" @if ($view==='call') aria-current="page" @endif><span class="nav-icon" aria-hidden="true">✓</span>Chamada</a>
+@endif
+@if ($admin)
+<a href="?view=settings" @if ($view==='settings') aria-current="page" @endif><span class="nav-icon" aria-hidden="true">⚙</span>Configuração</a>
+@endif
+</nav>
+<form class="exit-form" method="post" action="{{ route('actions') }}">
+@csrf
+<input type="hidden" name="action" value="logout"><button class="exit-button">Sair</button>
+</form>
+</aside>
+@endif
+<main class="workspace {{ $view==='call' && $user ? 'call-workspace' : '' }}">
+@if ($user)
+<header class="page-head">
+<h1>{{ ['dashboard'=>'Painel de absenteísmo','settings'=>'Configuração'][$view] ?? 'Chamada do turno' }}</h1>
+<span class="account">{{ $user['name'] }}</span>
+</header>
+@endif
+@if ($flash)<p class="message" role="status">{{ $flash }}</p>@endif
+@if ($errors->any())<p class="message" role="alert">Confira os campos informados e tente novamente.</p>@endif
 <?php if (!$user): ?>
 <form method="post" action="{{ route('actions') }}" class="panel login">
-<h2>Acesse sua equipe</h2>
+<span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+<h1>Absenteísmo</h1>
+<p>Entre para acessar sua equipe.</p>
 @csrf
 <input type="hidden" name="action" value="login">
-<label>Crachá<input name="badge" inputmode="numeric" autocomplete="username" maxlength="20" required autofocus></label>
+<label>Crachá<input name="badge" inputmode="numeric" autocomplete="username" maxlength="20" required></label>
 <label>PIN ou senha<input name="password" type="password" autocomplete="current-password" maxlength="72" required></label>
 <button>Entrar</button>
 </form>
-<?php else: ?>
-<nav aria-label="Navegação principal">
-<?php if ($admin): ?><a href="?view=dashboard" <?= $view==='dashboard' ? 'aria-current="page"' : '' ?>>Painel</a><a href="?view=settings" <?= $view==='settings' ? 'aria-current="page"' : '' ?>>Configuração</a><?php endif ?>
-<?php if ($user['team']): ?><a href="?view=call" <?= $view==='call' ? 'aria-current="page"' : '' ?>>Chamada</a><?php endif ?>
-<form method="post" action="{{ route('actions') }}">@csrf
-<input type="hidden" name="action" value="logout"><button class="quiet">Sair</button></form>
-</nav>
-<?php if ($view==='settings' && $admin): ?>
-<div class="grid">
-<form method="post" action="{{ route('actions') }}" enctype="multipart/form-data" class="panel">@csrf
-<input type="hidden" name="action" value="import">
-<h2>Headcount</h2><label>Base completa em Excel<input name="roster" type="file" accept=".xlsx,.md" required></label>
-<p>Envie a base completa de colaboradores ativos. As equipes são montadas pelo crachá do responsável.</p><p><a href="{{ route('headcount.template') }}">Baixar modelo de headcount</a></p><button>Importar headcount</button>
-</form>
-<form method="post" action="{{ route('actions') }}" class="panel">@csrf
-<input type="hidden" name="action" value="bind"><h2>Testar com meu crachá</h2>
-<label>Equipe<select name="team" required><option value="">Selecione</option><?php foreach ($teams as $team): ?><option value="<?= e($team) ?>" <?= $user['team']===$team ? 'selected' : '' ?>><?= e(teamName($teamLabels,$team)) ?></option><?php endforeach ?></select></label>
-<button>Vincular ao meu acesso</button></form>
-<?php if ($user['team']): ?><form method="post" action="{{ route('actions') }}" class="panel">@csrf
-<input type="hidden" name="action" value="unbind"><h2>Encerrar acesso de teste</h2><button class="quiet">Desvincular minha equipe</button></form><?php endif ?>
-<form method="post" action="{{ route('actions') }}" class="panel">@csrf
-<input type="hidden" name="action" value="leader"><h2>Adicionar líder</h2>
-<label>Equipe<select name="team" required><option value="">Selecione</option><?php foreach ($teams as $team): ?><option value="<?= e($team) ?>"><?= e(teamName($teamLabels,$team)) ?></option><?php endforeach ?></select></label>
-<label>Nome<input name="name" maxlength="190" required></label>
-<label>Crachá<input name="badge" inputmode="numeric" maxlength="20" required></label>
-<label>PIN individual<input name="pin" inputmode="numeric" type="password" minlength="6" maxlength="12" required></label>
-<button>Cadastrar líder</button></form>
-<form method="post" action="{{ route('actions') }}" class="panel">@csrf
-<input type="hidden" name="action" value="recipients"><h2>Avisos por e-mail</h2>
-<label>Destinatários, um por linha<textarea name="recipients" rows="5"><?= e(implode("\n",$recipients)) ?></textarea></label>
-<button>Salvar destinatários</button></form>
-</div>
-<?php if ($leaders): ?><section class="panel"><h2>Líderes com acesso</h2><div class="table"><table><thead><tr><th>Líder</th><th>Crachá</th><th>Equipe</th><th>Acesso</th></tr></thead><tbody>
-<?php foreach ($leaders as $leader): ?><tr><td><?= e($leader['name']) ?></td><td><?= e($leader['badge']) ?></td><td><?= e(teamName($teamLabels,$leader['team'])) ?></td><td><form method="post" action="{{ route('actions') }}">@csrf
-<input type="hidden" name="action" value="disable"><input name="id" type="hidden" value="<?= e($leader['id']) ?>"><button class="quiet">Desativar acesso</button></form></td></tr><?php endforeach ?>
-</tbody></table></div></section><?php endif ?>
-<?php elseif ($view==='dashboard' && $admin): echo view('dashboard',$dashboard)->render(); ?>
+<?php elseif ($view==='settings' && $admin): echo view('settings',compact('section','teams','leaders','recipients','user','teamLabels','activePeople'))->render();
+elseif ($view==='dashboard' && $admin): echo view('dashboard',$dashboard)->render(); ?>
 <?php else: ?>
 <section class="panel call-panel">
-<div class="team-head"><div><h2><?= e(teamName($teamLabels,$user['team']) ?: 'Equipe sem vínculo') ?></h2><p><?= e($user['name']) ?></p></div>
+<div class="team-head"><div><span class="section-label">Equipe</span><h2><?= e(teamName($teamLabels,$user['team']) ?: 'Equipe sem vínculo') ?></h2></div>
 <?php if ($people): ?><span class="shift-label">Turno <?= e($shift) ?></span><?php endif ?></div>
 <?php if ($people): ?>
 <form method="get" class="filters call-filters">
@@ -94,5 +85,7 @@ $details = array_filter([$badgeText,$person['job_title'],$person['area']]);
 </form>
 <?php endif; else: ?><p>Nenhum colaborador atribuído a este acesso.</p><?php endif ?>
 </section>
-<?php endif; endif ?>
-</main></body></html>
+<?php endif ?>
+</main>
+</div>
+</body></html>

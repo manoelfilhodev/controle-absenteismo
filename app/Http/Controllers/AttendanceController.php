@@ -30,7 +30,10 @@ class AttendanceController
             $teams = sql($db,"SELECT DISTINCT team FROM people WHERE active=1 AND team<>'Sem líder cadastrado' ORDER BY team")->fetchAll(PDO::FETCH_COLUMN);
             $leaders = sql($db,"SELECT id,badge,name,team FROM accounts WHERE role='leader' AND active=1 ORDER BY name")->fetchAll();
             $recipients = json_decode(sql($db,"SELECT value FROM settings WHERE name='recipients'")->fetchColumn() ?: '[]',true);
-            $data += compact('teams','leaders','recipients');
+            $section = $request->query('section', 'headcount');
+            $section = in_array($section,['headcount','access','mail'],true) ? $section : 'headcount';
+            $activePeople = DB::table('people')->where('active',true)->count();
+            $data += compact('teams','leaders','recipients','section','activePeople');
         } elseif ($admin && $view==='dashboard') {
             $data['dashboard'] = $this->dashboard($db,$request,$teamLabels);
         } elseif ($user) {
@@ -117,6 +120,12 @@ class AttendanceController
 
     private function manage(Request $request, PDO $db, array $user, string $action, array $input): RedirectResponse
     {
+        $section = match ($action) {
+            'bind','unbind','leader','disable' => 'access',
+            'recipients' => 'mail',
+            default => 'headcount',
+        };
+        $settingsPage = '?view=settings&section='.$section;
         try {
             if ($action === 'import') {
                 $file = $request->file('roster');
@@ -161,15 +170,15 @@ class AttendanceController
                         }
                     }
                 }, 3);
-                return $this->message(count($people).' colaboradores ativos importados.', '?view=settings');
+                return $this->message(count($people).' colaboradores ativos importados.', $settingsPage);
             }
             if ($action === 'unbind') {
                 sql($db,'UPDATE accounts SET team=NULL WHERE id=?', [$user['id']]);
-                return $this->message('Equipe de teste desvinculada.', '?view=settings');
+                return $this->message('Equipe de teste desvinculada.', $settingsPage);
             }
             if ($action === 'disable') {
                 sql($db,"UPDATE accounts SET active=0,team=NULL WHERE id=? AND role='leader'", [(int)($input['id'] ?? 0)]);
-                return $this->message('Acesso do líder desativado.', '?view=settings');
+                return $this->message('Acesso do líder desativado.', $settingsPage);
             }
             if ($action === 'bind' || $action === 'leader') {
                 $team = trim((string)($input['team'] ?? ''));
@@ -198,7 +207,7 @@ class AttendanceController
                             [$badge,$name,$hash,$team]);
                     }
                 }
-                return $this->message('Acesso da equipe configurado.', '?view=settings');
+                return $this->message('Acesso da equipe configurado.', $settingsPage);
             }
             if ($action === 'recipients') {
                 $addresses = array_values(array_unique(preg_split('/[\s,;]+/',trim((string)($input['recipients'] ?? '')), -1, PREG_SPLIT_NO_EMPTY)));
@@ -209,16 +218,16 @@ class AttendanceController
                 DB::table('settings')->upsert(
                     ['name'=>'recipients','value'=>json_encode($addresses,JSON_THROW_ON_ERROR)],['name'],['value']
                 );
-                return $this->message('Destinatários atualizados para os próximos fechamentos.', '?view=settings');
+                return $this->message('Destinatários atualizados para os próximos fechamentos.', $settingsPage);
             }
             if ($action === 'retry') {
                 sendNotice($db,(int)($input['id'] ?? 0));
                 return $this->message('Tentativa de envio concluída. Confira o status da chamada.', '?view=dashboard');
             }
         } catch (DomainException $error) {
-            return $this->message($error->getMessage(), '?view=settings');
+            return $this->message($error->getMessage(), $settingsPage);
         } catch (PDOException $error) {
-            if (in_array((int)($error->errorInfo[1] ?? 0),[1062,19],true)) return $this->message('O crachá ou a equipe já está vinculado a outro acesso.', '?view=settings');
+            if (in_array((int)($error->errorInfo[1] ?? 0),[1062,19],true)) return $this->message('O crachá ou a equipe já está vinculado a outro acesso.', $settingsPage);
             throw $error;
         }
         return redirect()->route('home',status:303);
