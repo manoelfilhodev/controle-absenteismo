@@ -61,13 +61,13 @@ function spreadsheetRows(string $path): array
 function parseHeadcount(array $rows, ?int $providerId = null): array
 {
     $keys = HEADCOUNT_REQUIRED;
-    if ($providerId!==null) $keys[0] = 'MATRICULA NA PRESTADORA';
+    if ($providerId!==null) array_shift($keys);
     $header = array_map(fn($value)=>spreadsheetKey((string)$value), array_shift($rows) ?? []);
     $aliases = ['CRACHA'=>'CHAPA','MATRICULA'=>'CHAPA','COLABORADOR'=>'NOME','LOCAL'=>'SETOR',
         'LIDER RESPONSAVEL'=>'RESPONSAVEL','NOME DO RESPONSAVEL'=>'RESPONSAVEL',
         'CHAPA DO RESPONSAVEL'=>'CRACHA DO RESPONSAVEL','CRACHA DO LIDER'=>'CRACHA DO RESPONSAVEL'];
     $header = array_map(fn($value)=>$aliases[$value] ?? $value, $header);
-    $positions = [];
+    $positions = $providerId===null ? [] : [null];
     foreach ($keys as $key) {
         $matches = array_keys($header,$key,true);
         if (count($matches)!==1) throw new DomainException('Inclua uma coluna com o nome '.$key.' na primeira linha.');
@@ -83,22 +83,25 @@ function parseHeadcount(array $rows, ?int $providerId = null): array
         $job = $jobColumn===null ? '' : trim((string)($row[$jobColumn] ?? ''));
         if ($badge==='' && $name==='' && $shift==='' && $area==='' && $ownerBadge==='' && $owner==='' && $admission==='' && $job==='') continue;
         $rowNumber = $index+2;
-        $validIdentifier = $providerId===null ? badge($badge) : ($badge!=='' && mb_strlen($badge)<=80);
+        $validIdentifier = $providerId!==null || badge($badge);
         if (!$validIdentifier || !badge($ownerBadge) || $name==='' || $shift==='' || $area==='' || $owner===''
             || mb_strlen($name)>190 || mb_strlen($shift)>16 || mb_strlen($area)>150 || mb_strlen($owner)>150) {
             throw new DomainException('Confira os dados na linha '.$rowNumber.'. Preencha a identificação, a equipe e os dados do responsável.');
         }
-        $key = $providerId===null ? 'chapa:'.$badge : 'terceiro:'.$providerId.':'.hash('sha256',mb_strtoupper($badge));
+        $date = $admissionColumn===null ? null : headcountAdmission($admission,$rowNumber);
+        $key = $providerId===null ? 'chapa:'.$badge : 'terceiro:'.$providerId.':'.hash('sha256',spreadsheetKey($name).'|'.$date);
         $team = 'responsavel:'.$ownerBadge;
-        if (isset($people[$key])) throw new DomainException('Chapa de colaborador repetida na linha '.$rowNumber.'.');
+        if (isset($people[$key])) {
+            $label = $providerId===null ? 'Chapa repetida' : 'Nome e data de admissão repetidos';
+            throw new DomainException($label.' na linha '.$rowNumber.'.');
+        }
         if (isset($teams[$team]) && spreadsheetKey($teams[$team])!==spreadsheetKey($owner)) {
             throw new DomainException('O crachá do responsável tem nomes diferentes. Confira a linha '.$rowNumber.'.');
         }
         $teams[$team] = $owner;
         if (mb_strlen($job)>150) throw new DomainException('Cargo acima de 150 caracteres na linha '.$rowNumber.'.');
         $person = [$key,$name,$team,headerCell($shift),$area];
-        if ($providerId!==null) $person['provider_reference'] = $badge;
-        if ($admissionColumn!==null) $person['admitted_on'] = headcountAdmission($admission,$rowNumber);
+        if ($admissionColumn!==null) $person['admitted_on'] = $date;
         if ($jobColumn!==null) $person['job_title'] = $job==='' ? null : $job;
         $people[$key] = $person;
     }
@@ -139,18 +142,20 @@ function headcountTemplate(bool $thirdParty = false): Symfony\Component\HttpFoun
     $sheet = $book->getActiveSheet();
     $sheet->setTitle('Headcount');
     $columns = HEADCOUNT_COLUMNS;
-    if ($thirdParty) $columns[0] = 'Matrícula na prestadora';
+    if ($thirdParty) array_shift($columns);
     $sheet->fromArray([$columns]);
     $sheet->freezePane('A2');
     $sheet->setShowGridlines(false);
-    $sheet->getStyle('A1:H1')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
-    $sheet->getStyle('A1:H1')->getFill()->setFillType('solid')->getStartColor()->setRGB('233B50');
-    $sheet->getStyle('A:A')->getNumberFormat()->setFormatCode('@');
-    $sheet->getStyle('G:G')->getNumberFormat()->setFormatCode('@');
-    $sheet->getStyle('C:C')->getNumberFormat()->setFormatCode('dd/mm/yyyy');
-    foreach (['A'=>$thirdParty ? 25 : 16,'B'=>14,'C'=>16,'D'=>32,'E'=>25,'F'=>35,'G'=>25,'H'=>35] as $column=>$width) {
-        $sheet->getColumnDimension($column)->setWidth($width);
-    }
+    $header = $thirdParty ? 'A1:G1' : 'A1:H1';
+    $sheet->getStyle($header)->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+    $sheet->getStyle($header)->getFill()->setFillType('solid')->getStartColor()->setRGB('233B50');
+    if (!$thirdParty) $sheet->getStyle('A:A')->getNumberFormat()->setFormatCode('@');
+    $sheet->getStyle($thirdParty ? 'F:F' : 'G:G')->getNumberFormat()->setFormatCode('@');
+    $sheet->getStyle($thirdParty ? 'B:B' : 'C:C')->getNumberFormat()->setFormatCode('dd/mm/yyyy');
+    $widths = $thirdParty
+        ? ['A'=>14,'B'=>16,'C'=>32,'D'=>25,'E'=>35,'F'=>25,'G'=>35]
+        : ['A'=>16,'B'=>14,'C'=>16,'D'=>32,'E'=>25,'F'=>35,'G'=>25,'H'=>35];
+    foreach ($widths as $column=>$width) $sheet->getColumnDimension($column)->setWidth($width);
     return response()->streamDownload(
         fn() => (new PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save('php://output'),
         $thirdParty ? 'Modelo_Terceiros.xlsx' : 'Modelo_Headcount.xlsx',

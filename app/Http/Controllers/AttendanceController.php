@@ -492,14 +492,31 @@ class AttendanceController
         }
         $new = DB::transaction(function () use ($db,$provider,$people,$teamNames): int {
             DB::table('providers')->where('id',$provider->id)->lockForUpdate()->firstOrFail();
+            $registered = DB::table('people')->where('provider_id',$provider->id)
+                ->get(['id','name','admitted_on'])->groupBy(fn($person)=>spreadsheetKey($person->name));
+            $incoming = collect($people)->groupBy(fn($person)=>spreadsheetKey($person[1]));
             $new = 0;
             foreach ($people as $person) {
                 [$key,$name,$team,$shift,$area] = $person;
                 $record = ['source_key'=>$key,'name'=>$name,'team'=>$team,'shift'=>$shift,'area'=>$area,'active'=>true,
-                    'provider_id'=>$provider->id,'provider_reference'=>$person['provider_reference']]
-                    + array_intersect_key($person,['admitted_on'=>true,'job_title'=>true]);
-                $current = DB::table('people')->where('source_key',$key)->first();
-                if ($current) {
+                    'provider_id'=>$provider->id] + array_intersect_key($person,['admitted_on'=>true,'job_title'=>true]);
+                $normalizedName = spreadsheetKey($name);
+                $candidates = $registered->get($normalizedName,collect());
+                $date = $person['admitted_on'] ?? null;
+                $singleIncoming = $incoming[$normalizedName]->count()===1;
+                $matches = $date===null ? $candidates : $candidates->whereStrict('admitted_on',$date);
+                if ($date!==null && $matches->isEmpty() && $candidates->containsStrict('admitted_on',null)) {
+                    if ($candidates->count()!==1 || !$singleIncoming) {
+                        throw new DomainException('Há cadastros de '.$name.' sem data de admissão. Confira os homônimos antes de importar.');
+                    }
+                    $matches = $candidates;
+                }
+                if ($matches->count()>1 || ($date===null && !$singleIncoming)) {
+                    throw new DomainException('Informe datas de admissão distintas para os homônimos de '.$name.'.');
+                }
+                if ($current = $matches->first()) {
+                    unset($record['source_key']);
+                    if ($date===null) unset($record['admitted_on']);
                     DB::table('people')->where('id',$current->id)->update($record);
                     continue;
                 }

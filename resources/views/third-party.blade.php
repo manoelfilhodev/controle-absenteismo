@@ -10,7 +10,7 @@
 </section>
 <section class="panel">
 <h2>Importar terceiros</h2>
-<p>Use a matrícula da prestadora para identificar cada pessoa. O sistema gera a chapa interna na primeira importação.</p>
+<p>Informe os dados do colaborador e do responsável. O sistema gera a chapa no primeiro cadastro. Para nomes iguais, informe datas de admissão distintas.</p>
 @if ($providers->isNotEmpty())
 <form method="post" enctype="multipart/form-data" action="{{ route('actions') }}">
 @csrf
@@ -33,9 +33,9 @@
 <button class="quiet">Abrir</button>
 </form>
 </div>
-<div class="table"><table><thead><tr><th>Nome</th><th>Chapa gerada</th><th>Matrícula na prestadora</th><th>Turno</th><th>Setor</th></tr></thead><tbody>
+<div class="table"><table><thead><tr><th>Nome</th><th>Chapa gerada</th><th>Admissão</th><th>Turno</th><th>Setor</th></tr></thead><tbody>
 @forelse ($providerPeople as $person)
-<tr><td>{{ rosterLabel($person->name) }}</td><td><strong>{{ $person->person_badge }}</strong></td><td>{{ $person->provider_reference }}</td><td>{{ $person->shift }}</td><td>{{ rosterLabel($person->area) }}</td></tr>
+<tr><td>{{ rosterLabel($person->name) }}</td><td><strong>{{ $person->person_badge }}</strong></td><td>{{ $person->admitted_on ? date('d/m/Y',strtotime($person->admitted_on)) : '—' }}</td><td>{{ $person->shift }}</td><td>{{ rosterLabel($person->area) }}</td></tr>
 @empty<tr><td colspan="5">Nenhum colaborador importado para esta prestadora.</td></tr>@endforelse
 </tbody></table></div>
 @if ($providerPeople->hasPages())

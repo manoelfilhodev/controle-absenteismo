@@ -71,7 +71,7 @@ O painel mostra os **20 dias corridos** terminando na data selecionada. O alerta
 
 ## Próprios e terceiros
 
-Em **Configuração → Terceiros**, o administrador cadastra a prestadora e importa o **Modelo_Terceiros.xlsx** para ela. A matrícula na prestadora identifica a pessoa dentro da empresa. O sistema gera a chapa interna na primeira importação e reaproveita essa chapa ao atualizar a mesma matrícula. A importação de próprios substitui apenas o quadro de próprios; a de terceiros cadastra ou atualiza os nomes enviados para a prestadora.
+Em **Configuração → Terceiros**, o administrador cadastra a prestadora e importa o **Modelo_Terceiros.xlsx** para ela. O sistema gera a chapa interna na primeira importação e preserva esse número ao reimportar o mesmo colaborador. A correspondência usa o nome na prestadora selecionada, com a data de admissão para distinguir homônimos. A importação de próprios substitui apenas o quadro de próprios; a de terceiros cadastra ou atualiza os nomes enviados para a prestadora.
 
 A chamada reúne próprios e terceiros da equipe em uma única lista. No painel, **Onepage geral** consolida o total, e **Próprios e terceiros** mostra as duas apurações separadas, com taxa por turno em cada grupo. O vínculo é guardado no fechamento. Registros anteriores à inclusão de terceiros são tratados como próprios.
 
