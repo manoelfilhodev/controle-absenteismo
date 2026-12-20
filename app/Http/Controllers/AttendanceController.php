@@ -81,7 +81,7 @@ class AttendanceController
         } elseif ($view==='leave') {
             $data['leavePage'] = $this->leavePage($request,$teamLabels);
         } elseif ($view==='teams') {
-            $data['teamsPage'] = $this->teams($request,$teamLabels,$admin);
+            $data['teamsPage'] = $this->teams($request,$teamLabels,Gate::allows('transfer-team'));
         } elseif ($view==='dashboard') {
             $data['dashboard'] = $this->dashboard($db,$request,$teamLabels) + compact('admin','canCorrect');
         } elseif ($view==='record') {
@@ -170,7 +170,7 @@ class AttendanceController
             return $this->message('Chamada salva. As presenças foram confirmadas.', $back);
         }
         if ($action==='transfer-team') {
-            Gate::authorize('manage-attendance');
+            Gate::authorize('transfer-team');
             return $this->transferTeam($request);
         }
         if ($action==='correct') {

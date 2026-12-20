@@ -25,6 +25,10 @@ $app->booted(function (): void {
     Gate::define('manage-attendance', fn(Account $account)=>$account->active && $account->role==='admin');
     Gate::define('view-attendance', fn(Account $account)=>$account->active && in_array($account->role,[...Account::CORRECTION_ROLES,'hr'],true));
     Gate::define('correct-attendance', fn(Account $account)=>$account->active && in_array($account->role,Account::CORRECTION_ROLES,true));
+    Gate::define('transfer-team', fn(Account $account)=>$account->active && (
+        in_array($account->role,['coordinator','supervisor'],true)
+        || app(App\Support\ClientContext::class)->authorizedMaster(request())!==null
+    ));
     Gate::define('schedule-leave', fn(Account $account)=>$account->active && in_array($account->role,['admin','hr'],true));
     Gate::define('manage-headcount', fn(Account $account)=>$account->active && in_array($account->role,['admin','hr'],true));
     Gate::define('register-accounts', fn(Account $account)=>$account->active && in_array($account->role,['admin','hr'],true));
