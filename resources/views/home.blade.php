@@ -11,7 +11,6 @@
 <a class="brand" href="{{ route('home') }}"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Absenteísmo</span></a>
 <nav class="side-nav" aria-label="Navegação principal">
 @if ($canView)
-<a href="?view=report" @if ($view==='report') aria-current="page" @endif><x-icon name="sheet" />Relatório de chamada</a>
 <a href="?view=dashboard" @if (in_array($view,['dashboard','record'],true)) aria-current="page" @endif><x-icon name="dashboard" />Painel</a>
 @endif
 @if ($canCorrect || $canHeadcount)
@@ -28,6 +27,11 @@
 @endif
 @if ($master)
 <a href="?view=clients" @if ($view==='clients') aria-current="page" @endif><x-icon name="users" />Clientes</a>
+@endif
+@if ($canView)
+<a href="?view=report" @if ($view==='report') aria-current="page" @endif><x-icon name="sheet" />Relatório de chamada</a>
+@endif
+@if ($master)
 <a href="{{ route('home',['view'=>'clients']) }}#zerar-registros"><x-icon name="alert" />Zerar registros</a>
 @endif
 </nav>
