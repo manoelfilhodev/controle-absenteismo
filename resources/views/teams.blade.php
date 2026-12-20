@@ -31,7 +31,7 @@
 <section id="responsavel" class="panel">
 <div class="panel-head"><div><h2>Trocar responsável</h2><p>{{ teamName($teamLabels,$team) }}</p></div></div>
 @if ($availableLeaders->isEmpty())
-<p>Cadastre um líder sem equipe em <a href="{{ route('home',['view'=>'settings','section'=>'access']) }}">Configuração → Acessos</a>.</p>
+<p>Para cadastrar outro líder, acesse <a href="{{ route('home',['view'=>'settings','section'=>'access']) }}">Configuração → Acessos</a>.</p>
 @else
 <form method="post" action="{{ route('actions') }}">
 @csrf
@@ -40,10 +40,11 @@
 <label>Novo responsável<select name="leader_id" required>
 <option value="">Selecione um líder</option>
 @foreach ($availableLeaders as $leader)
-<option value="{{ $leader->id }}">{{ rosterLabel($leader->name) }} · {{ $leader->badge }}</option>
+<option value="{{ $leader->id }}">{{ rosterLabel($leader->name) }} · {{ $leader->badge }} · {{ $leader->team===null ? 'Sem equipe' : teamName($teamLabels,$leader->team) }}</option>
 @endforeach
 </select></label>
 <p>O líder escolhido assume as próximas chamadas de todos os turnos da equipe. O vínculo dos demais líderes da equipe será removido.</p>
+<label><input type="checkbox" name="confirm_transfer" value="1"> Autorizo retirar o líder da equipe indicada na lista. Se ele for o único líder dessa equipe, ela ficará sem líder vinculado.</label>
 <div class="actions"><button>Confirmar troca</button></div>
 </form>
 @endif

@@ -723,14 +723,18 @@ class AttendanceController
 
     private function transferTeam(Request $request): RedirectResponse
     {
-        $values = $request->validate(['team'=>'required|string|max:190','leader_id'=>'required|integer|min:1']);
+        $values = $request->validate([
+            'team'=>'required|string|max:190','leader_id'=>'required|integer|min:1','confirm_transfer'=>'sometimes|accepted',
+        ]);
         $team = $values['team'];
         $back = '?view=teams&team='.rawurlencode($team).'#responsavel';
         try {
             DB::transaction(function () use ($team,$values): void {
-                $roster = DB::table('people')->where('team',$team)->where('active',true)
-                    ->orderBy('id')->lockForUpdate()->get(['id']);
-                if ($team==='Sem líder cadastrado' || $roster->isEmpty()) {
+                $sourceTeam = Account::whereKey($values['leader_id'])->value('team');
+                $teams = array_values(array_unique(array_filter([$team,$sourceTeam],fn($value)=>$value!==null)));
+                $roster = DB::table('people')->whereIn('team',$teams)->where('active',true)
+                    ->orderBy('id')->lockForUpdate()->get(['id','team']);
+                if ($team==='Sem líder cadastrado' || !$roster->containsStrict('team',$team)) {
                     throw new DomainException('Selecione uma equipe ativa com responsável cadastrado no headcount.');
                 }
 
@@ -738,13 +742,21 @@ class AttendanceController
                     ->where(fn($query)=>$query->where('team',$team)->orWhere('id',$values['leader_id']))
                     ->orderBy('id')->lockForUpdate()->get();
                 $leader = $leaders->find($values['leader_id']);
-                if (!$leader || ($leader->team!==null && $leader->team!==$team)) {
-                    throw new DomainException('Selecione um líder ativo sem vínculo com outra equipe.');
+                if (!$leader || $leader->team===$team) {
+                    throw new DomainException('Selecione outro líder ativo.');
+                }
+                if ($leader->team!==$sourceTeam) {
+                    throw new DomainException('O vínculo do líder mudou. Confira a equipe de origem e tente novamente.');
+                }
+                if ($sourceTeam!==null && empty($values['confirm_transfer'])) {
+                    throw new DomainException('Confirme a transferência da equipe de origem antes de salvar.');
                 }
 
-                DB::table('settings')->upsert(
-                    ['name'=>$this->teamLeaderKey($team),'value'=>$leader->badge],['name'],['value']
-                );
+                $assignments = [['name'=>$this->teamLeaderKey($team),'value'=>$leader->badge]];
+                if ($sourceTeam!==null) {
+                    $assignments[] = ['name'=>$this->teamLeaderKey($sourceTeam),'value'=>'unassigned'];
+                }
+                DB::table('settings')->upsert($assignments,['name'],['value']);
                 Account::where('team',$team)->where('role','leader')->where('id','<>',$leader->id)
                     ->update(['team'=>null]);
                 $leader->update(['team'=>$team]);
@@ -791,7 +803,7 @@ class AttendanceController
             ->get(['id','name','badge','team']);
         $teamLeaders = $leaders->whereNotNull('team')->groupBy('team');
         $availableLeaders = $canTransfer && $team!=='' ? $leaders->filter(
-            fn(Account $leader)=>$leader->team===null || $leader->team===$team
+            fn(Account $leader)=>$leader->team!==$team
         ) : collect();
         return compact('summary','availableTeams','availableShifts','team','shift','query','roster','teamLabels',
             'canTransfer','teamLeaders','availableLeaders');
