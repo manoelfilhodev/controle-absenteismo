@@ -109,7 +109,7 @@ $details = array_filter([$badgeText,rosterLabel($person['job_title']),rosterLabe
 <span class="status-tag planned-tag">{{ STATUSES[$person['planned_status']] }}<small>Retorno {{ date('d/m/Y',strtotime($person['planned_return'])) }}</small></span></div>
 @else
 <label><span class="person"><strong><?= e(rosterLabel($person['name'])) ?></strong><small><?= e(implode(' · ',$details)) ?></small></span>
-<select name="status[<?= e($person['id']) ?>]" aria-label="Ocorrência de <?= e(rosterLabel($person['name'])) ?>"><option value="">Sem ocorrência</option><?php foreach (STATUSES as $value=>$label): ?><option value="<?= e($value) ?>"><?= e($label) ?></option><?php endforeach ?></select></label>
+<select name="status[<?= e($person['id']) ?>]" aria-label="Ocorrência de <?= e(rosterLabel($person['name'])) ?>"><option value="">Sem ocorrência</option><?php foreach (STATUSES as $value=>$label): if ($value==='PRESENTE') continue; ?><option value="<?= e($value) ?>"><?= e($label) ?></option><?php endforeach ?></select></label>
 @endif
 </li>
 <?php endforeach ?></ul>
