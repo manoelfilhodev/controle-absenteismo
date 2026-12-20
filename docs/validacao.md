@@ -1,5 +1,11 @@
 # QA e evidências de release
 
+## Validação por disciplina
+
+Para mudanças nesta branch, registre as disciplinas Systex aplicáveis, evidências verificadas e pendências. Para uma disciplina fora do escopo, registre o motivo. A promoção depende da conclusão dos cenários críticos e do aceite do responsável.
+
+- [Parecer de homologação de 20/12/2026](evidencias/homologacao-2026-12-20.md)
+
 ## Automação
 
 `APP_ENV=testing php tests/validate.php` executa a suíte em SQLite de memória após `composer install`. Para MySQL, use `APP_ENV=testing php tests/validate.php --mysql` com o banco vazio e descartável `controle_absenteismo_test`. A suíte prepara fixtures e deixa tabelas de teste no MySQL. Recrie somente o banco descartável para outra execução. O workflow valida sintaxe PHP e JavaScript, compila Blade e roda as integrações em SQLite e MySQL.
