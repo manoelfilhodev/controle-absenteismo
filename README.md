@@ -102,3 +102,5 @@ No cPanel, localize os dados de SMTP da caixa remetente em **Contas de e-mail �
 Mestre, coordenador e supervisor podem consultar a chamada de qualquer equipe do cliente atual. Para salvar, é preciso ter vínculo com a equipe e um perfil autorizado a lançar. Analistas têm as mesmas permissões de chamada dos líderes e podem cobrir a mesma equipe com crachá próprio. A data, a equipe e o turno continuam tendo um único fechamento.
 
 O RH pode cadastrar prestadoras e importar próprios e terceiros em **Configuração**. As configurações de avisos continuam disponíveis aos administradores.
+
+Para substituir só uma parte do quadro, use **Zerar próprios** ou **Zerar terceiros**. O grupo escolhido sai da base ativa, e o histórico, os acessos e as prestadoras são mantidos. Uma importação posterior pode reativar os cadastros.

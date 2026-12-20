@@ -249,7 +249,7 @@ class AttendanceController
         $values = $request->validate([
             'reset_client_id'=>'required|integer','confirm_client'=>'required|string|max:100',
             'master_password'=>'required|string|max:72',
-            'reset_scope'=>'required|in:calls,periods,headcount',
+            'reset_scope'=>'required|in:calls,periods,headcount,own,third',
         ]);
         $current = $context->current();
         if ((int)$values['reset_client_id']!==(int)$current->id || $values['confirm_client']!==$current->name) {
@@ -262,6 +262,15 @@ class AttendanceController
             return $this->message('Senha mestre incorreta.',$back);
         }
         $scope = $values['reset_scope'];
+        if (in_array($scope,['own','third'],true)) {
+            $active = DB::table('people')->where('active',true);
+            $affected = ($scope==='own' ? $active->whereNull('provider_id') : $active->whereNotNull('provider_id'))
+                ->update(['active'=>false]);
+            RateLimiter::clear($limitKey);
+            $group = $scope==='own' ? 'próprios' : 'terceiros';
+            $removed = $affected===1 ? ' cadastro retirado' : ' cadastros retirados';
+            return $this->message(ucfirst($group).' em '.$current->name.'. '.$affected.$removed.' do quadro ativo.',$back);
+        }
         DB::transaction(function () use ($scope): void {
             DB::table('attendance_corrections')->delete();
             DB::table('attendance')->delete();
