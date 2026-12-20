@@ -75,12 +75,8 @@ if (form) {
 
 const accountRole = document.querySelector('#account-role');
 if (accountRole) {
-  const teamLabel = document.querySelector('#account-team');
-  const team = teamLabel.querySelector('select');
+  const team = document.querySelector('#account-team select');
   const updateAccountForm = () => {
-    const canLaunch = ['leader', 'analyst'].includes(accountRole.value);
-    teamLabel.hidden = !canLaunch;
-    team.disabled = !canLaunch;
     team.required = accountRole.value === 'analyst';
   };
   accountRole.addEventListener('change', updateAccountForm);
@@ -101,7 +97,7 @@ if (teamTransferForm) {
     confirm.disabled = !origin;
     confirm.required = Boolean(origin);
     if (origin) {
-      originText.textContent = 'Equipe de origem: ' + origin + '. Se este for o único líder, a equipe ficará sem líder vinculado.';
+      originText.textContent = 'Equipe de origem: ' + origin + '. Se for o único responsável, a equipe ficará sem responsável vinculado.';
     }
   };
 

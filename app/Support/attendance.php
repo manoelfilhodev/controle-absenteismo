@@ -134,9 +134,8 @@ function saveCall(PDO $db, array $user, string $day, string $shift, string $vers
                 [$user['team'],$shift])->fetchAll();
         }
         $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME)==='mysql' ? ' FOR UPDATE' : '';
-        $current = sql($db,'SELECT team,active,role FROM accounts WHERE id=?'.$lock,[$user['id']])->fetch();
-        if (!$current || !$current['active'] || $current['team']!==$user['team']
-            || !in_array($current['role'],['leader','analyst','admin'],true)) {
+        $current = sql($db,'SELECT team,active FROM accounts WHERE id=?'.$lock,[$user['id']])->fetch();
+        if (!$current || !$current['active'] || $current['team']!==$user['team']) {
             throw new DomainException('Seu vínculo com a equipe mudou. Abra a chamada novamente.');
         }
         $people = shiftRoster($db, $user, $shift, $day);

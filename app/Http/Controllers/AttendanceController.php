@@ -37,7 +37,7 @@ class AttendanceController
         $canCorrect = Gate::allows('correct-attendance');
         $canSchedule = Gate::allows('schedule-leave');
         $canHeadcount = Gate::allows('manage-headcount');
-        $canLaunch = $user && (in_array($user['role'],Account::CALL_ROLES,true) || $admin);
+        $canLaunch = $user && !empty($user['team']);
         $canInspectCall = $user && ($master || in_array($user['role'],['coordinator','supervisor'],true));
         $views = array_filter([
             $canView ? 'dashboard' : null,
@@ -151,7 +151,7 @@ class AttendanceController
         $db = DB::connection()->getPdo();
         $user = $account->toArray();
         if ($action === 'save') {
-            abort_unless(in_array($account->role,[...Account::CALL_ROLES,'admin'],true),403);
+            abort_unless($account->team,403);
             $request->validate(['day'=>'required|string','shift'=>'required|string|max:16',
                 'version'=>'required|string|size:64','status'=>'sometimes|array','status.*'=>'nullable|string']);
             $day = $request->input('day');
@@ -316,27 +316,24 @@ class AttendanceController
             'team'=>'nullable|string|max:190',
         ]);
         $role = $values['role'];
-        $team = null;
-        if (in_array($role,Account::CALL_ROLES,true)) {
-            $team = $values['team'] ?? null;
-            if (($role==='analyst' || $team!==null)
-                && !DB::table('people')->where('team',$team)->where('active',true)->exists()) {
-                return $this->message('Selecione uma equipe ativa para este perfil.',$section);
-            }
+        $team = $values['team'] ?? null;
+        if ($role==='analyst' && $team===null) {
+            return $this->message('Selecione uma equipe ativa para este perfil.',$section);
         }
         try {
             DB::transaction(function () use ($values,$role,$team,$user): void {
-                if ($role==='leader' && $team!==null) {
+                if ($team!==null) {
                     $roster = DB::table('people')->where('team',$team)->where('active',true)
                         ->orderBy('id')->lockForUpdate()->get(['id']);
                     if ($roster->isEmpty()) {
                         throw new DomainException('Selecione uma equipe ativa para este perfil.');
                     }
 
-                    $assignedBadge = DB::table('settings')->where('name',$this->teamLeaderKey($team))->value('value');
-                    $expectedBadge = $assignedBadge ?? (str_starts_with($team,'responsavel:') ? substr($team,strlen('responsavel:')) : null);
-                    if ($expectedBadge!==null && $expectedBadge!==$values['badge']) {
-                        throw new DomainException('Cadastre o líder sem equipe e depois use Trocar responsável na tela Equipes.');
+                    if ($role!=='analyst') {
+                        $expectedBadge = $this->teamResponsibleBadge($team);
+                        if ($expectedBadge!==null && $expectedBadge!==$values['badge']) {
+                            throw new DomainException('Cadastre o usuário sem equipe e depois use Trocar responsável na tela Equipes.');
+                        }
                     }
                 }
                 $existing = Account::where('badge',$values['badge'])->lockForUpdate()->first();
@@ -729,6 +726,12 @@ class AttendanceController
         return 'leader:'.substr(hash('sha256',$team),0,32);
     }
 
+    private function teamResponsibleBadge(string $team): ?string
+    {
+        return DB::table('settings')->where('name',$this->teamLeaderKey($team))->value('value')
+            ?? (str_starts_with($team,'responsavel:') ? substr($team,strlen('responsavel:')) : null);
+    }
+
     private function transferTeam(Request $request): RedirectResponse
     {
         $values = $request->validate([
@@ -746,12 +749,12 @@ class AttendanceController
                     throw new DomainException('Selecione uma equipe ativa com responsável cadastrado no headcount.');
                 }
 
-                $leaders = Account::where('active',true)->where('role','leader')
+                $leaders = Account::where('active',true)->where('role','<>','analyst')
                     ->where(fn($query)=>$query->where('team',$team)->orWhere('id',$values['leader_id']))
                     ->orderBy('id')->lockForUpdate()->get();
                 $leader = $leaders->find($values['leader_id']);
                 if (!$leader || $leader->team===$team) {
-                    throw new DomainException('Selecione outro líder ativo.');
+                    throw new DomainException('Selecione outro usuário ativo.');
                 }
                 if ($leader->team!==$sourceTeam) {
                     throw new DomainException('O vínculo do líder mudou. Confira a equipe de origem e tente novamente.');
@@ -760,12 +763,14 @@ class AttendanceController
                     throw new DomainException('Confirme a transferência da equipe de origem antes de salvar.');
                 }
 
+                $previousBadge = $this->teamResponsibleBadge($team);
                 $assignments = [['name'=>$this->teamLeaderKey($team),'value'=>$leader->badge]];
                 if ($sourceTeam!==null) {
                     $assignments[] = ['name'=>$this->teamLeaderKey($sourceTeam),'value'=>'unassigned'];
                 }
                 DB::table('settings')->upsert($assignments,['name'],['value']);
-                Account::where('team',$team)->where('role','leader')->where('id','<>',$leader->id)
+                Account::where('team',$team)->where('role','<>','analyst')->where('id','<>',$leader->id)
+                    ->where(fn($query)=>$query->where('role','leader')->orWhere('badge',$previousBadge))
                     ->update(['team'=>null]);
                 $leader->update(['team'=>$team]);
             },3);
@@ -796,10 +801,10 @@ class AttendanceController
                     throw new DomainException('Selecione outro responsável para o colaborador.');
                 }
 
-                $leader = Account::where('active',true)->where('role','leader')->where('team',$team)
+                $leader = Account::where('active',true)->where('role','<>','analyst')->where('team',$team)
                     ->orderBy('id')->lockForUpdate()->first(['id']);
                 if ($team==='Sem líder cadastrado' || !$leader) {
-                    throw new DomainException('Selecione uma equipe com líder ativo vinculado.');
+                    throw new DomainException('Selecione uma equipe com responsável ativo vinculado.');
                 }
 
                 $query->update(['team'=>$team]);
@@ -876,9 +881,9 @@ class AttendanceController
         $roster = $active->orderBy('people.shift')->orderBy('people.team')->orderBy('people.name')->orderBy('people.id')
             ->paginate(35,['people.id','people.name','people.person_badge','people.team','people.shift','people.area',
                 'people.job_title','providers.name as provider_name'])->withQueryString();
-        $callAccounts = Account::where('active',true)->whereIn('role',Account::CALL_ROLES)->orderBy('name')
+        $callAccounts = Account::where('active',true)->orderBy('name')
             ->get(['id','name','badge','team','role','must_change_password']);
-        $leaders = $callAccounts->whereStrict('role','leader');
+        $leaders = $callAccounts->filter(fn(Account $account)=>$account->role!=='analyst');
         $teamCallAccounts = $canTransfer && $team!=='' ? $callAccounts->whereStrict('team',$team) : collect();
         $teamLeaders = $leaders->toBase()->whereNotNull('team')->groupBy('team');
         $availableLeaders = $canTransfer && $team!=='' ? $leaders->filter(

@@ -15,7 +15,7 @@
 <div class="table"><table><thead><tr><th>Equipe</th><th>Responsável atual</th><th>Turno</th><th>Próprios</th><th>Terceiros</th><th>Total</th>@if ($canTransfer)<th>Ação</th>@endif</tr></thead><tbody>
 @forelse ($summary as $group)
 <tr><td><a href="{{ route('home',['view'=>'teams','team'=>$group->team,'shift'=>$group->shift]) }}#colaboradores">{{ teamName($teamLabels,$group->team) }}</a></td>
-<td>{{ $teamLeaders->get($group->team, collect())->pluck('name')->map(fn($name)=>rosterLabel($name))->implode(', ') ?: 'Sem líder vinculado' }}</td>
+<td>{{ $teamLeaders->get($group->team, collect())->pluck('name')->map(fn($name)=>rosterLabel($name))->implode(', ') ?: 'Sem responsável vinculado' }}</td>
 <td>{{ $group->shift }}</td><td>{{ $group->total - $group->third }}</td><td>{{ $group->third }}</td><td><strong>{{ $group->total }}</strong></td>
 @if ($canTransfer)
 <td>@if ($group->team!=='Sem líder cadastrado')
@@ -44,7 +44,7 @@
         <small>{{ \App\Models\Account::ROLES[$member->role] }} · {{ $member->badge }} · {{ $member->must_change_password ? 'Primeiro acesso pendente' : 'Pode lançar' }}</small>
     </div>
     @empty
-    <p>Cadastre um líder com o crachá do responsável ou selecione um líder ativo abaixo.</p>
+    <p>Cadastre um acesso com o crachá do responsável ou selecione um usuário ativo abaixo.</p>
     @endforelse
 </div>
 
@@ -55,16 +55,16 @@
     <input type="hidden" name="team" value="{{ $team }}">
     <label>Novo responsável
         <select name="leader_id" required>
-            <option value="">Selecione outro líder</option>
+            <option value="">Selecione outro usuário</option>
             @foreach ($availableLeaders as $leader)
-            <option value="{{ $leader->id }}" data-origin="{{ $leader->team===null ? '' : teamName($teamLabels,$leader->team) }}">{{ rosterLabel($leader->name) }} · {{ $leader->team===null ? 'Sem equipe' : teamName($teamLabels,$leader->team) }}</option>
+            <option value="{{ $leader->id }}" data-origin="{{ $leader->team===null ? '' : teamName($teamLabels,$leader->team) }}">{{ rosterLabel($leader->name) }} · {{ \App\Models\Account::ROLES[$leader->role] }} · {{ $leader->team===null ? 'Sem equipe' : teamName($teamLabels,$leader->team) }}</option>
             @endforeach
         </select>
     </label>
-    <p>O novo responsável ganha acesso à chamada desta equipe em todos os turnos. Ele substitui os líderes atuais, e os analistas continuam vinculados.</p>
+    <p>O novo responsável ganha acesso à chamada desta equipe em todos os turnos. Ele substitui o responsável anterior, e os analistas continuam vinculados.</p>
     <div class="team-transfer-warning" data-transfer-warning>
-        <p data-transfer-origin>Se o líder já tiver equipe, ela poderá ficar sem líder após a transferência.</p>
-        <label class="toggle"><input type="checkbox" name="confirm_transfer" value="1"> Confirmo a saída do líder da equipe de origem</label>
+        <p data-transfer-origin>Se o usuário já tiver equipe, ela poderá ficar sem responsável após a transferência.</p>
+        <label class="toggle"><input type="checkbox" name="confirm_transfer" value="1"> Confirmo a saída do usuário da equipe de origem</label>
     </div>
     <div class="actions"><button>Confirmar troca</button></div>
 </form>
@@ -99,9 +99,9 @@
     $destinations = $teamLeaders->except([$editing->team,'Sem líder cadastrado']);
     $currentLeaders = $teamLeaders->get($editing->team,collect())->pluck('name')->map(fn($name)=>rosterLabel($name))->implode(', ');
 @endphp
-<p>Responsável atual · {{ $currentLeaders ?: 'Sem líder vinculado' }}</p>
+<p>Responsável atual · {{ $currentLeaders ?: 'Sem responsável vinculado' }}</p>
 @if ($destinations->isEmpty())
-<p>Sem outra equipe com líder ativo disponível.</p>
+<p>Sem outra equipe com responsável ativo disponível.</p>
 @else
 <form method="post" action="{{ route('actions') }}">
 @csrf
