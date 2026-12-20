@@ -42,14 +42,14 @@ class AttendanceController
         $views = array_filter([
             $canView ? 'dashboard' : null,
             $canView ? 'record' : null,
-            $canCorrect ? 'teams' : null,
+            ($canCorrect || $canHeadcount) ? 'teams' : null,
             $canSchedule ? 'leave' : null,
             $canRegister ? 'settings' : null,
             ($canLaunch || $canInspectCall) ? 'call' : null,
             $master ? 'clients' : null,
         ]);
         $requestedView = $request->query('view');
-        if ($requestedView==='teams' && $user) Gate::authorize('correct-attendance');
+        if ($requestedView==='teams' && $user) abort_unless($canCorrect || $canHeadcount,403);
         if ($requestedView==='leave' && $user) Gate::authorize('schedule-leave');
         $view = in_array($requestedView,$views,true) ? $requestedView : ($canView ? 'dashboard' : 'call');
         $flash = session('message');
@@ -81,7 +81,7 @@ class AttendanceController
         } elseif ($view==='leave') {
             $data['leavePage'] = $this->leavePage($request,$teamLabels);
         } elseif ($view==='teams') {
-            $data['teamsPage'] = $this->teams($request,$teamLabels,Gate::allows('transfer-team'));
+            $data['teamsPage'] = $this->teams($request,$teamLabels,Gate::allows('transfer-team'),$canHeadcount);
         } elseif ($view==='dashboard') {
             $data['dashboard'] = $this->dashboard($db,$request,$teamLabels) + compact('admin','canCorrect');
         } elseif ($view==='record') {
@@ -168,6 +168,10 @@ class AttendanceController
             }
             sendNotice($db,$id);
             return $this->message('Chamada salva. As presenças foram confirmadas.', $back);
+        }
+        if ($action==='edit-person') {
+            Gate::authorize('manage-headcount');
+            return $this->editPerson($request);
         }
         if ($action==='transfer-team') {
             Gate::authorize('transfer-team');
@@ -768,7 +772,37 @@ class AttendanceController
         return $this->message('Responsável atualizado para as próximas chamadas.',$back);
     }
 
-    private function teams(Request $request, array $teamLabels, bool $canTransfer): array
+    private function editPerson(Request $request): RedirectResponse
+    {
+        if (is_string($request->input('shift'))) {
+            $request->merge(['shift'=>headerCell($request->input('shift'))]);
+        }
+        $values = $request->validate([
+            'person_id'=>'required|integer|min:1',
+            'shift'=>'required|string|max:16',
+            'area'=>'required|string|max:150',
+            'job_title'=>'nullable|string|max:150',
+        ]);
+        $person = DB::transaction(function () use ($values) {
+            $query = DB::table('people')->where('id',$values['person_id'])->where('active',true);
+            $person = $query->lockForUpdate()->first(['team']);
+            if ($person) {
+                $query->update([
+                    'shift'=>$values['shift'],
+                    'area'=>$values['area'],
+                    'job_title'=>$values['job_title'] ?? null,
+                ]);
+            }
+            return $person;
+        },3);
+
+        if (!$person) {
+            return $this->message('O colaborador não está ativo na base atual.','?view=teams#colaboradores');
+        }
+        return $this->message('Cadastro do colaborador atualizado.','?view=teams&team='.rawurlencode($person->team).'#colaboradores');
+    }
+
+    private function teams(Request $request, array $teamLabels, bool $canTransfer, bool $canEditPeople): array
     {
         $active = DB::table('people')->where('people.active',true);
         $summary = (clone $active)
@@ -797,7 +831,7 @@ class AttendanceController
             });
         }
         $roster = $active->orderBy('people.shift')->orderBy('people.team')->orderBy('people.name')->orderBy('people.id')
-            ->paginate(35,['people.name','people.person_badge','people.team','people.shift','people.area',
+            ->paginate(35,['people.id','people.name','people.person_badge','people.team','people.shift','people.area',
                 'people.job_title','providers.name as provider_name'])->withQueryString();
         $leaders = Account::where('active',true)->where('role','leader')->orderBy('name')
             ->get(['id','name','badge','team']);
@@ -805,8 +839,12 @@ class AttendanceController
         $availableLeaders = $canTransfer && $team!=='' ? $leaders->filter(
             fn(Account $leader)=>$leader->team!==$team
         ) : collect();
+        $editId = $canEditPeople ? filter_var($request->query('edit'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]) : false;
+        $editing = $editId ? DB::table('people')->where('active',true)->where('id',$editId)
+            ->first(['id','name','person_badge','shift','area','job_title']) : null;
+        if ($editId) abort_unless($editing,404);
         return compact('summary','availableTeams','availableShifts','team','shift','query','roster','teamLabels',
-            'canTransfer','teamLeaders','availableLeaders');
+            'canTransfer','teamLeaders','availableLeaders','canEditPeople','editing');
     }
 
     private function dashboardHeadcount(PDO $db, string $day, string $shift): array

@@ -51,13 +51,38 @@
 </section>
 @endif
 
+@if ($editing)
+<section id="editar-colaborador" class="panel">
+<div class="panel-head"><div><h2>Editar colaborador</h2><p>{{ rosterLabel($editing->name) }} · {{ $editing->person_badge }}</p></div></div>
+<form method="post" action="{{ route('actions') }}">
+@csrf
+<input type="hidden" name="action" value="edit-person">
+<input type="hidden" name="person_id" value="{{ $editing->id }}">
+<label>Turno<input name="shift" list="turnos-cadastrados" maxlength="16" value="{{ old('shift',$editing->shift) }}" required></label>
+<datalist id="turnos-cadastrados">
+@foreach ($availableShifts as $option)<option value="{{ $option }}">@endforeach
+</datalist>
+<label>Setor<input name="area" maxlength="150" value="{{ old('area',$editing->area) }}" required></label>
+<label>Função<input name="job_title" maxlength="150" value="{{ old('job_title',$editing->job_title) }}"></label>
+<div class="actions">
+<button>Salvar alterações</button>
+<a class="button quiet" href="{{ request()->fullUrlWithoutQuery('edit') }}#colaboradores">Cancelar</a>
+</div>
+</form>
+</section>
+@endif
+
 <section id="colaboradores" class="panel">
 <div class="panel-head"><div><h2>Colaboradores</h2><p>{{ $roster->total() }} no filtro selecionado.</p></div></div>
-<div class="table"><table><thead><tr><th>Nome</th><th>Chapa</th><th>Equipe</th><th>Turno</th><th>Cargo</th><th>Setor</th><th>Vínculo</th></tr></thead><tbody>
+<div class="table"><table><thead><tr><th>Nome</th><th>Chapa</th><th>Equipe</th><th>Turno</th><th>Cargo</th><th>Setor</th><th>Vínculo</th>@if ($canEditPeople)<th>Ação</th>@endif</tr></thead><tbody>
 @forelse ($roster as $person)
 <tr><td><strong>{{ rosterLabel($person->name) }}</strong></td><td>{{ $person->person_badge ?? '—' }}</td><td>{{ teamName($teamLabels,$person->team) }}</td>
-<td>{{ $person->shift }}</td><td>{{ rosterLabel($person->job_title) ?: '—' }}</td><td>{{ rosterLabel($person->area) }}</td><td>{{ rosterLabel($person->provider_name) ?: 'Próprio' }}</td></tr>
-@empty<tr><td colspan="7">Nenhum colaborador encontrado.</td></tr>@endforelse
+<td>{{ $person->shift }}</td><td>{{ rosterLabel($person->job_title) ?: '—' }}</td><td>{{ rosterLabel($person->area) }}</td><td>{{ rosterLabel($person->provider_name) ?: 'Próprio' }}</td>
+@if ($canEditPeople)
+<td><a href="{{ request()->fullUrlWithQuery(['edit'=>$person->id]) }}#editar-colaborador" aria-label="Editar {{ rosterLabel($person->name) }}">Editar</a></td>
+@endif
+</tr>
+@empty<tr><td colspan="{{ $canEditPeople ? 8 : 7 }}">Nenhum colaborador encontrado.</td></tr>@endforelse
 </tbody></table></div>
 @if ($roster->hasPages())
 <div class="actions">

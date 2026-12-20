@@ -13,7 +13,7 @@
 @if ($canView)
 <a href="?view=dashboard" @if (in_array($view,['dashboard','record'],true)) aria-current="page" @endif><x-icon name="dashboard" />Painel</a>
 @endif
-@if ($canCorrect)
+@if ($canCorrect || $canHeadcount)
 <a href="?view=teams" @if ($view==='teams') aria-current="page" @endif><x-icon name="users" />Equipes</a>
 @endif
 @if (($canLaunch && $user['team']) || $canInspectCall)
@@ -60,7 +60,7 @@
 <?php elseif ($view==='settings' && $canRegister): echo view('settings',compact('admin','canHeadcount','section','teams','accounts','roles','recipients','user','teamLabels','activePeople','alertLimit','thirdPartyPeople','masterBadge','mailSetup','master') + (isset($providers) ? compact('providers','provider','providerPeople') : []))->render();
 elseif ($view==='clients' && $master): echo view('clients',compact('clients','client'))->render();
 elseif ($view==='leave' && $canSchedule): echo view('leave',$leavePage)->render();
-elseif ($view==='teams' && $canCorrect): echo view('teams',$teamsPage)->render();
+elseif ($view==='teams' && ($canCorrect || $canHeadcount)): echo view('teams',$teamsPage)->render();
 elseif ($view==='dashboard' && $canView): echo view('dashboard',$dashboard)->render();
 elseif ($view==='record' && $canView): echo view('record',compact('closure','punches','correctionHistory','canCorrect','teamLabels'))->render(); ?>
 <?php else: ?>
