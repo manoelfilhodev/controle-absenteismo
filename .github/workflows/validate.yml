@@ -1,0 +1,63 @@
+name: Validacao do Laravel
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'homolog/**']
+
+permissions:
+  contents: read
+
+jobs:
+  laravel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: controle_absenteismo_test
+          MYSQL_USER: attendance_test
+          MYSQL_PASSWORD: isolated-ci
+          MYSQL_ROOT_PASSWORD: isolated-ci-root
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd "mysqladmin ping -h localhost"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      APP_ENV: testing
+      APP_DEBUG: false
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_DATABASE: controle_absenteismo_test
+      DB_USERNAME: attendance_test
+      DB_PASSWORD: isolated-ci
+      DB_PORT: ${{ job.services.mysql.ports[3306] }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, pdo_mysql, pdo_sqlite, gd, xml, zip
+          tools: composer:v2
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar manifesto e instalar dependencias
+        run: |
+          composer validate --no-check-publish
+          composer install --no-interaction --prefer-dist
+      - name: Verificar sintaxe e compilar Blade
+        run: |
+          find app bootstrap config database routes tests -name '*.php' -print0 | xargs -0 -n1 php -l
+          node --check public/call.js
+          node --check public/onepage.js
+          php artisan view:cache
+      - name: Validar integracao com SQLite descartavel
+        run: php tests/validate.php
+      - name: Validar integracao com MySQL e isolamento
+        run: php tests/validate.php --mysql
