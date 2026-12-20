@@ -19,4 +19,4 @@ Registrar as ocorrências do turno após o DDS, consolidar absenteísmo e dar ao
 
 ## Riscos de operação
 
-Uma planilha parcial de próprios pode desativar pessoas que ficaram fora dela. Validar a contagem por turno antes de importar e manter a planilha anterior em local autorizado. Trocas de equipe após um fechamento no mesmo dia precisam de conferência para evitar que uma pessoa apareça em duas chamadas daquele dia.
+Uma planilha parcial de próprios pode desativar pessoas que ficaram fora dela. Validar a contagem por turno antes de importar e manter a planilha anterior em local autorizado. Se a pessoa já foi apurada no dia, uma transferência de equipe ou mudança de turno preserva aquele fechamento e a pessoa fica fora da chamada de destino nesse mesmo dia. No dia seguinte, entra normalmente pela equipe e turno do cadastro. Transferências antes do primeiro fechamento valem no mesmo dia.

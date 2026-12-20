@@ -5,6 +5,7 @@
 Para mudanças nesta branch, registre as disciplinas Systex aplicáveis, evidências verificadas e pendências. Para uma disciplina fora do escopo, registre o motivo. A promoção depende da conclusão dos cenários críticos e do aceite do responsável.
 
 - [Parecer de homologação de 20/12/2026](evidencias/homologacao-2026-12-20.md)
+- [Relatório de achados e correções](evidencias/achados-homologacao.md)
 
 ## Automação
 

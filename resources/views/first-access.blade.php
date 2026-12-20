@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b0b0b">
 <title>Definir senha | Controle de Absenteísmo</title>
-<link rel="stylesheet" href="{{ asset('style.css').'?v=systex-default-1' }}">
+<link rel="stylesheet" href="{{ asset('style.css').'?v=systex-default-2' }}">
 </head>
 <body class="sign-in">
 <div class="app-shell"><main class="workspace">

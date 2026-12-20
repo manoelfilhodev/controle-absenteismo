@@ -97,7 +97,7 @@ function readRoster(string $path): array
             foreach (['NOME', 'CHAPA', 'TURNO', 'LOCAL'] as $required) {
                 if (!isset($columns[$required])) throw new DomainException('Coluna ausente: '.$required);
             }
-            $leader = array_values(array_filter($titles, fn($title) => preg_match('/^L[IÍ]DER RESPONS/', $title)));
+            $leader = array_values(array_filter($titles, fn($title) => preg_match('/^L[IÍ]DER RESPONS/u', $title)));
             if (!$leader) throw new DomainException('Coluna de líder responsável ausente.');
             $columns['TEAM'] = $columns[$leader[0]];
             continue;
@@ -127,8 +127,15 @@ function shiftRoster(PDO $db, array $user, string $shift, string $day): array
         l.id AS planned_leave_id,l.status AS planned_status,l.returns_on AS planned_return
         FROM people p LEFT JOIN planned_leaves l ON l.person_id=p.id AND l.cancelled_at IS NULL
         AND l.starts_on<=? AND l.returns_on>?
-        WHERE p.active=1 AND p.team=? AND p.shift=? ORDER BY p.name,p.id',
-        [$day,$day,$user['team'],$shift])->fetchAll();
+        WHERE p.active=1 AND p.team=? AND p.shift=?
+        AND NOT EXISTS (
+            SELECT 1 FROM closures day_closure
+            JOIN attendance prior_punch ON prior_punch.closure_id=day_closure.id
+            WHERE day_closure.call_day=? AND prior_punch.person_id=p.id
+              AND (day_closure.team<>p.team OR day_closure.shift<>p.shift)
+        )
+        ORDER BY p.name,p.id',
+        [$day,$day,$user['team'],$shift,$day])->fetchAll();
 }
 
 function rosterVersion(array $people): string

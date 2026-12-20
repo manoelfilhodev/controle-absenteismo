@@ -62,6 +62,15 @@ if (in_array('--mysql', $argv, true)) {
 }
 
 verify(Artisan::call('migrate', ['--force' => true]) === 0, 'Migrations centrais aplicadas');
+$legacyRoster = tempnam(sys_get_temp_dir(),'abs-roster-');
+try {
+    file_put_contents($legacyRoster, '| CHAPA | NOME | TURNO | LOCAL | LÍDER RESPONSÁVEL |'."\n"
+        .'| 92999 | PESSOA QA | A | DOCA | EQUIPE QA |');
+    verify(count(readRoster($legacyRoster)) === 1, 'Headcount Markdown aceita o cabeçalho acentuado');
+} finally {
+    unlink($legacyRoster);
+}
+
 $team = 'responsavel:91001';
 $otherTeam = 'responsavel:91002';
 $day = '2026-12-18';
@@ -148,6 +157,24 @@ $print = $controller->exportAttendance($request,'pdf')->getContent();
 verify(str_contains($print,'Imprimir / salvar PDF') && str_contains($print,'=1+1')
     && !str_contains($print,'PRESENCA TESTE'), 'Versão para PDF contém os registros filtrados');
 
+$otherLeader = Account::create([
+    'badge' => '91002', 'name' => 'RESPONSAVEL QA BETA', 'role' => 'leader', 'team' => $otherTeam,
+    'secret_hash' => Hash::make('Somente-para-teste-456'), 'active' => true,
+    'must_change_password' => false,
+]);
+DB::table('people')->where('id',$automatic)->update(['team'=>$otherTeam]);
+$destination = $otherLeader->toArray();
+$sameDay = shiftRoster($db,$destination,'1',$day);
+$nextDay = shiftRoster($db,$destination,'1','2026-12-19');
+verify(array_map('intval',array_column($sameDay,'id')) === [$outsider],
+    'Transferência após o fechamento preserva a primeira apuração do dia');
+verify(in_array($automatic,array_map('intval',array_column($nextDay,'id')),true),
+    'Pessoa transferida aparece na equipe de destino no dia seguinte');
+$destinationClosure = saveCall($db,$destination,$day,'1',rosterVersion($sameDay),[]);
+verify(DB::table('attendance')->where('person_id',$automatic)->count() === 1
+    && DB::table('attendance')->where('closure_id',$destinationClosure)->count() === 1,
+    'Dois fechamentos no mesmo dia não duplicam a pessoa transferida');
+
 $context = app(ClientContext::class);
 $original = $context->current();
 $id = $context->central()->table('client_registry')->insertGetId([
@@ -162,6 +189,6 @@ verify(DB::table('attendance')->count() === 0 && DB::table('accounts')->count() 
     'Cliente adicional não enxerga chamada ou conta do cliente original');
 DB::table('settings')->insert(['name'=>'calendar:'.$day,'value'=>'{"type":"holiday","note":"QA"}']);
 $context->activate($original);
-verify(DB::table('attendance')->count() === 3 && !DB::table('settings')->where('name','calendar:'.$day)->exists(),
+verify(DB::table('attendance')->count() === 4 && !DB::table('settings')->where('name','calendar:'.$day)->exists(),
     'Chamada e calendário permanecem isolados por cliente');
 echo "Validação concluída.\n";

@@ -1,0 +1,28 @@
+# Achados da validação geral
+
+## Contagem
+
+| Categoria | Encontrados | Em revisão na homologação |
+| --- | ---: | ---: |
+| Integridade de dados | 1 | 1 |
+| Importação | 1 | 1 |
+| Acessibilidade | 1 | 1 |
+| Brechas de segurança confirmadas | 0 | 0 |
+| **Total de falhas confirmadas** | **3** | **3** |
+
+A contagem inclui falhas demonstradas no navegador, por análise da implementação com um cenário determinístico ou por medição objetiva de contraste. Limitações da cobertura, riscos residuais e suspeitas não reproduzidas ficam fora do total.
+
+| ID | Gravidade | Evidência e impacto | Encaminhamento |
+| --- | --- | --- | --- |
+| ABS-01 | Alta | A chamada de destino consultava a equipe atual sem verificar chamadas fechadas em outra equipe ou turno no mesmo dia. Uma transferência após o fechamento podia repetir a pessoa nos indicadores. | Manter a primeira apuração para o dia. Acrescentada regressão com dois fechamentos e verificação da lista no dia seguinte. Pendente executar no ambiente. |
+| ABS-02 | Média | A homologação recusou o cabeçalho legado “LÍDER RESPONSÁVEL” e aceitou o equivalente sem acento. O XLSX é o formato principal. | Corrigido o reconhecimento Unicode do cabeçalho legado e acrescentada regressão. Pendente executar no ambiente. |
+| ABS-03 | Média | O contorno de campos do tema tinha contraste de 2,85:1 sobre o card. | Aumentado o contraste do token. Pendente validar foco e leitura em celular no ambiente. |
+
+## Riscos e verificações em aberto
+
+- A senha inicial baseada na chapa é um risco documentado. A matriz de acesso HTTP, a separação de sessão em MySQL e o reset em base descartável seguem no roteiro do Hades. Nenhuma brecha foi demonstrada nesta rodada.
+- Confirmar a rotação da credencial de homologação que apareceu em erro durante a instalação. Essa ocorrência operacional fica fora da contagem de falhas de código.
+- Onepage segmentado: conferir eventual sobreposição de divisória e título em PNG real. A geração e as dimensões foram confirmadas. Sem reprodução visual da sobreposição nesta rodada.
+- O aceite ainda exige importação XLSX de próprios e terceiros, PDF salvo, testes mobile, workflow, MySQL, SMTP e restauração, além da validação dos casos corrigidos.
+
+As três correções são propostas na branch de homologação. Produção segue bloqueada até confirmação dos casos críticos por disciplina.
