@@ -25,6 +25,9 @@ class AttendanceController
         $context = app(ClientContext::class);
         $client = $context->current();
         $account = $request->user();
+        if ($account?->must_change_password) {
+            return response()->view('first-access',['account'=>$account])->header('Cache-Control','no-store');
+        }
         $master = (bool)$context->authorizedMaster($request);
         $clientOptions = !$account ? $context->clients() : collect();
         $user = $account?->active ? $account->toArray() : false;
@@ -54,15 +57,17 @@ class AttendanceController
             $data['clients'] = $context->clients();
         } elseif ($view==='settings') {
             $teams = sql($db,"SELECT DISTINCT team FROM people WHERE active=1 AND team<>'Sem líder cadastrado' ORDER BY team")->fetchAll(PDO::FETCH_COLUMN);
-            $accounts = sql($db,"SELECT id,badge,name,team,role FROM accounts WHERE active=1 ORDER BY name")->fetchAll();
+            $accounts = sql($db,"SELECT id,badge,name,team,role,must_change_password FROM accounts WHERE active=1 ORDER BY name")->fetchAll();
             $roles = $admin ? Account::ROLES : array_diff_key(Account::ROLES,['admin'=>true]);
             $recipients = $admin ? json_decode(sql($db,"SELECT value FROM settings WHERE name='recipients'")->fetchColumn() ?: '[]',true) : [];
             $section = $request->query('section', 'headcount');
             $section = $admin ? (in_array($section,['headcount','third-party','access','mail'],true) ? $section : 'headcount') : 'access';
+            $masterBadge = $admin ? $context->master()?->badge : null;
+            $mailSetup = $admin ? smtpSetupProblem() : null;
             $alertLimit = $admin ? absenceAlertLimit($db) : 0;
             $activePeople = $admin ? DB::table('people')->where('active',true)->count() : 0;
             $thirdPartyPeople = $admin ? DB::table('people')->where('active',true)->whereNotNull('provider_id')->count() : 0;
-            $data += compact('teams','accounts','roles','recipients','section','activePeople','alertLimit','thirdPartyPeople');
+            $data += compact('teams','accounts','roles','recipients','section','activePeople','alertLimit','thirdPartyPeople','masterBadge','mailSetup');
             if ($section==='third-party') {
                 $providers = DB::table('providers')->orderBy('name')->get();
                 $provider = $providers->firstWhere('id',(int)$request->query('provider')) ?? $providers->first();
@@ -121,6 +126,13 @@ class AttendanceController
             return redirect()->route('home',status:303);
         }
 
+        if ($action==='finish-first-access') return $this->finishFirstAccess($request,$account);
+        if ($account->must_change_password) abort(403);
+        if ($action==='reset-account-password') {
+            Gate::authorize('manage-attendance');
+            return $this->resetAccountPassword($request,$account);
+        }
+
         if (in_array($action,['create-client','switch-client','reset-client'],true)) {
             return $this->masterAction($request,$action);
         }
@@ -173,6 +185,7 @@ class AttendanceController
             $client = $context->central()->table('client_registry')->where('id',$values['target_client'])->where('ready',true)->firstOrFail();
             $context->activate($client);
             Auth::login($context->localMaster($master));
+            $request->session()->put('credential_version',hash('sha256',Auth::user()->secret_hash));
             $request->session()->put('client_id',$client->id);
             return $this->message('Cliente selecionado.',$back);
         }
@@ -257,14 +270,11 @@ class AttendanceController
             'badge'=>'required|string|regex:/^[0-9]{1,20}$/D',
             'name'=>'required|string|max:190',
             'role'=>['required',\Illuminate\Validation\Rule::in(array_keys($allowed))],
-            'pin'=>'required|string|max:72',
             'team'=>'nullable|string|max:190',
         ]);
         $role = $values['role'];
-        $secret = $values['pin'];
         $team = null;
         if ($role==='leader') {
-            if (!preg_match('/^[0-9]{6,12}$/D',$secret)) return $this->message('Para líder, informe um PIN de 6 a 12 números.',$section);
             $team = $values['team'] ?? null;
             if (!$team || !DB::table('people')->where('team',$team)->where('active',true)->exists()) {
                 return $this->message('Selecione uma equipe ativa para o líder.',$section);
@@ -272,25 +282,59 @@ class AttendanceController
             if (str_starts_with($team,'responsavel:') && $team!=='responsavel:'.$values['badge']) {
                 return $this->message('Use o crachá do responsável informado no Excel.',$section);
             }
-        } elseif (strlen($secret)<12 || strlen($secret)>72) {
-            return $this->message('Informe uma senha de 12 a 72 caracteres para este perfil.',$section);
         }
         try {
-            DB::transaction(function () use ($values,$role,$secret,$team,$user): void {
+            DB::transaction(function () use ($values,$role,$team,$user): void {
                 $existing = Account::where('badge',$values['badge'])->lockForUpdate()->first();
                 if ($existing && ($existing->active || $existing->role!==$role || $user['role']!=='admin')) {
                     throw new DomainException('Já existe um cadastro com esse crachá.');
                 }
                 $account = $existing ?? new Account(['badge'=>$values['badge']]);
                 $account->fill(['name'=>$values['name'],'role'=>$role,'team'=>$team,
-                    'secret_hash'=>Hash::make($secret),'active'=>true])->save();
+                    'secret_hash'=>Hash::make($values['badge']),'must_change_password'=>true,'active'=>true])->save();
             },3);
         } catch (DomainException $error) {
             return $this->message($error->getMessage(),$section);
         } catch (\Illuminate\Database\UniqueConstraintViolationException $error) {
             return $this->message('Já existe um cadastro com esse crachá ou equipe.',$section);
         }
-        return $this->message('Usuário cadastrado.',$section);
+        return $this->message('Usuário cadastrado. A senha inicial é o número do crachá.',$section);
+    }
+
+    private function finishFirstAccess(Request $request, Account $account): RedirectResponse
+    {
+        abort_unless($account->must_change_password,403);
+        $values = $request->validate(['password'=>'required|string|min:12|max:72|confirmed']);
+        $password = $values['password'];
+        if (strlen($password)>72 || $password===$account->badge || Hash::check($password,$account->secret_hash)) {
+            return $this->message('Escolha uma senha diferente da temporária e do crachá, com até 72 bytes.');
+        }
+        $nextHash = Hash::make($password);
+        $changed = Account::whereKey($account->id)->where('active',true)->where('must_change_password',true)
+            ->where('secret_hash',$account->secret_hash)
+            ->update(['secret_hash'=>$nextHash,'must_change_password'=>false]);
+        if ($changed!==1) return $this->message('A senha já foi alterada. Entre novamente.');
+        $request->session()->put('credential_version',hash('sha256',$nextHash));
+        $request->session()->regenerate(true);
+        return $this->message('Senha atualizada.');
+    }
+
+    private function resetAccountPassword(Request $request, Account $actor): RedirectResponse
+    {
+        $values = $request->validate(['id'=>'required|integer|min:1','temporary_password'=>'required|string|min:12|max:72']);
+        $target = Account::whereKey($values['id'])->where('active',true)->firstOrFail();
+        $context = app(ClientContext::class);
+        abort_if($target->id===$actor->id || $target->badge===$context->master()?->badge,403);
+        abort_if($target->role==='admin' && !$context->authorizedMaster($request),403);
+        $temporary = $values['temporary_password'];
+        $back = '?view=settings&section=access';
+        if (strlen($temporary)>72 || $temporary===$target->badge || Hash::check($temporary,$target->secret_hash)) {
+            return $this->message('Use uma senha temporária diferente do crachá e da senha atual, com até 72 bytes.',$back);
+        }
+        $changed = Account::whereKey($target->id)->where('active',true)->where('secret_hash',$target->secret_hash)
+            ->update(['secret_hash'=>Hash::make($temporary),'must_change_password'=>true]);
+        if ($changed!==1) return $this->message('O cadastro foi alterado. Abra a lista e tente novamente.',$back);
+        return $this->message('Senha redefinida. O usuário deverá trocá-la na próxima entrada.',$back);
     }
 
     private function correct(Request $request, array $user): RedirectResponse
@@ -358,6 +402,7 @@ class AttendanceController
             $request->session()->forget('master_id');
         }
         $request->session()->put('client_id',$client->id);
+        $request->session()->put('credential_version',hash('sha256',Auth::user()->secret_hash));
         RateLimiter::clear('login:badge:'.$values['badge']);
         $request->session()->regenerate();
         return redirect()->route('home',status:303);
@@ -372,7 +417,7 @@ class AttendanceController
     {
         $section = match ($action) {
             'bind','unbind','disable' => 'access',
-            'recipients','alert-limit' => 'mail',
+            'recipients','alert-limit','test-mail' => 'mail',
             'provider','import-third' => 'third-party',
             default => 'headcount',
         };
@@ -464,9 +509,26 @@ class AttendanceController
                 );
                 return $this->message('Destinatários atualizados para os próximos fechamentos.', $settingsPage);
             }
+            if ($action==='test-mail') {
+                $values = $request->validate(['test_recipient'=>'required|email|max:190']);
+                try {
+                    sendAttendanceMail([$values['test_recipient']],'Teste de e-mail | Controle de Absenteísmo',
+                        'Mensagem de teste do envio de avisos do Controle de Absenteísmo.');
+                } catch (\Throwable $error) {
+                    return $this->message(smtpFailure($error),$settingsPage);
+                }
+                return $this->message('E-mail de teste aceito pelo servidor SMTP. Confira a caixa de entrada e o spam.',$settingsPage);
+            }
             if ($action === 'retry') {
-                sendNotice($db,(int)($input['id'] ?? 0));
-                return $this->message('Tentativa de envio concluída. Confira o status da chamada.', '?view=dashboard');
+                $id = (int)($input['id'] ?? 0);
+                $call = sql($db,'SELECT delivery FROM closures WHERE id=?',[$id])->fetch();
+                abort_unless($call,404);
+                $recipients = sql($db,"SELECT value FROM settings WHERE name='recipients'")->fetchColumn() ?: '[]';
+                if ($call['delivery']==='disabled' && $recipients==='[]') return $this->message('Cadastre os destinatários na aba Notificações.',$settingsPage);
+                sql($db,"UPDATE closures SET delivery='pending',recipients=? WHERE id=? AND delivery='disabled'",[$recipients,$id]);
+                sendNotice($db,$id);
+                $result = sql($db,'SELECT delivery,delivery_error FROM closures WHERE id=?',[$id])->fetch();
+                return $this->message($result['delivery_error'] ?: 'Envio: '.($result['delivery']==='sent'?'aceito pelo SMTP.':'consulte o status na chamada.'), '?view=dashboard');
             }
         } catch (DomainException $error) {
             return $this->message($error->getMessage(), $settingsPage);

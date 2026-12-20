@@ -170,6 +170,37 @@ function attendanceLocalTime(string $value): string
         ->setTimezone(new DateTimeZone('America/Sao_Paulo'))->format('d/m/Y H:i');
 }
 
+function smtpSetupProblem(): ?string
+{
+    if (config('mail.default')!=='smtp') return 'Configure MAIL_MAILER=smtp na hospedagem.';
+    $missing = [];
+    foreach (['host','username','password'] as $field) {
+        if (!filled(config('mail.mailers.smtp.'.$field))) $missing[] = 'MAIL_'.strtoupper($field);
+    }
+    if (!filter_var(config('mail.from.address'),FILTER_VALIDATE_EMAIL)) $missing[] = 'MAIL_FROM_ADDRESS';
+    return $missing ? 'Confira no .env: '.implode(', ',$missing).'.' : null;
+}
+
+function smtpFailure(Throwable $error): string
+{
+    if ($setup = smtpSetupProblem()) return $setup;
+    $detail = strtolower($error->getMessage());
+    return match (true) {
+        preg_match('/\b(530|534|535)\b|authenticat/',$detail)===1 => 'O SMTP recusou a autenticação. Confira a conta e a senha de e-mail.',
+        preg_match('/certificate|tls|ssl/',$detail)===1 => 'Falha de TLS. Confira o servidor, a porta e MAIL_SCHEME.',
+        preg_match('/\b(550|551|553|554)\b/',$detail)===1 => 'O SMTP recusou o remetente ou o destinatário.',
+        preg_match('/timed out|connection|network|getaddrinfo/',$detail)===1 => 'Falha de conexão ao SMTP. Confira o servidor e a porta.',
+        default => 'O SMTP recusou o envio. Confira a configuração e teste novamente.',
+    };
+}
+
+function sendAttendanceMail(array $recipients, string $subject, string $body): void
+{
+    if ($setup = smtpSetupProblem()) throw new DomainException($setup);
+    Illuminate\Support\Facades\Mail::mailer('smtp')->raw($body,
+        fn($message)=>$message->bcc($recipients)->subject($subject));
+}
+
 function sendNotice(PDO $db, int $id): void
 {
     $claim = sql($db, "UPDATE closures SET delivery='sending' WHERE id=? AND delivery IN ('pending','failed')", [$id]);
@@ -183,11 +214,10 @@ function sendNotice(PDO $db, int $id): void
         $body = ['Equipe: '.teamName(teamNames($db),$call['team']), 'Áreas: '.implode(', ', $areas), 'Responsável: '.$call['author_name'],
             'Salvo em: '.attendanceLocalTime($call['saved_at']), ''];
         foreach ($counts as $row) $body[] = STATUSES[$row['status']].': '.$row['total'];
-        Illuminate\Support\Facades\Mail::raw(implode("\n", $body),
-            fn($message)=>$message->bcc($recipients)->subject($subject));
-        sql($db, "UPDATE closures SET delivery='sent' WHERE id=?", [$id]);
+        sendAttendanceMail($recipients,$subject,implode("\n",$body));
+        sql($db, "UPDATE closures SET delivery='sent',delivery_error=NULL WHERE id=?", [$id]);
     } catch (Throwable $error) {
         error_log('Falha SMTP na chamada '.$id.' ('.get_class($error).')');
-        sql($db, "UPDATE closures SET delivery='failed' WHERE id=?", [$id]);
+        sql($db, "UPDATE closures SET delivery='failed',delivery_error=? WHERE id=?", [smtpFailure($error),$id]);
     }
 }

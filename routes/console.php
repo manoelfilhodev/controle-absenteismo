@@ -24,7 +24,7 @@ Artisan::command('attendance:admin {badge} {name}', function (): int {
 
 
 Artisan::command('attendance:master {badge}', function (): int {
-    $account = Account::where('badge',$this->argument('badge'))->where('active',true)->where('role','admin')->first();
+    $account = Account::where('badge',$this->argument('badge'))->where('active',true)->where('role','admin')->where('must_change_password',false)->first();
     if (!$account) {
         $this->error('Informe o crachá de uma conta ativa de administrador do cliente original.');
         return 1;

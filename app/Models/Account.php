@@ -20,6 +20,6 @@ class Account extends Authenticatable
     public $timestamps = false;
     protected $guarded = ['id'];
     protected $hidden = ['secret_hash'];
-    protected $casts = ['active'=>'boolean'];
+    protected $casts = ['active'=>'boolean','must_change_password'=>'boolean'];
     protected $authPasswordName = 'secret_hash';
 }

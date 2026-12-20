@@ -1,6 +1,6 @@
 # Controle de Absenteísmo
 
-Aplicação PHP com MySQL para a chamada após o DDS. A liderança acessa pelo crachá e PIN, registra apenas as ocorrências da equipe e fecha a chamada. A gestão acompanha a operação em um painel consolidado.
+Aplicação PHP com MySQL para a chamada após o DDS. A liderança acessa pelo crachá e senha, registra apenas as ocorrências da equipe e fecha a chamada. A gestão acompanha a operação em um painel consolidado.
 
 ## Instalação na hospedagem compartilhada
 
@@ -24,7 +24,7 @@ O projeto usa Laravel 12, PHP 8.2 ou superior e MySQL. Ative as extensões exigi
    php artisan optimize
    ```
 
-5. Entre em **Configuração**, baixe o modelo em **Headcount** e importe a planilha completa. Use **Testar com meu crachá** para escolher uma equipe de homologação. O nome e o crachá do responsável vêm do Excel. O PIN é cadastrado no sistema.
+5. Entre em **Configuração**, baixe o modelo em **Headcount** e importe a planilha completa. Use **Testar com meu crachá** para escolher uma equipe de homologação. O nome e o crachá do responsável vêm do Excel. No primeiro acesso, o usuário entra com a chapa como senha e define uma senha de pelo menos 12 caracteres.
 6. Informe seu e-mail em **Avisos por e-mail**. Feche uma chamada em uma base de homologação e verifique o painel, o horário e a chegada do aviso. Depois configure os destinatários reais, desvincule sua equipe de teste e cadastre os demais líderes.
 
 O procedimento pressupõe um banco vazio. Se uma instalação da versão PHP anterior já tiver dados, preserve uma cópia do banco e planeje a migração desse histórico antes de trocar a aplicação.
@@ -84,3 +84,15 @@ A tela **Equipes** mostra todo o efetivo ativo do cliente atual para administrad
 RH e administradores registram os períodos em **Férias e afastamentos**. A data de início é inclusiva e a data de retorno é o primeiro dia fora do período. A chamada indica a situação automaticamente, e o líder não precisa lançá-la. Férias e afastamentos ficam fora da base do percentual. Chamadas já fechadas permanecem como registradas.
 
 Para atualizar as bases adicionais após uma mudança de estrutura, execute `php artisan attendance:migrate-clients` depois de `php artisan migrate --force`.
+
+## Primeiro acesso e redefinição de senha
+
+Em **Configuração → Acessos**, cadastre nome, crachá e perfil. Escolha a equipe para líderes. A senha inicial é a chapa e só libera a tela de troca de senha. Os acessos existentes preservam sua senha. Após atualizar o sistema, entre novamente para iniciar uma sessão com verificação da credencial.
+
+Administradores podem redefinir a senha temporária de usuários operacionais e de RH. O mestre também pode redefinir a de outros administradores. A redefinição encerra sessões anteriores e exige troca no próximo login.
+
+## Diagnóstico de e-mail
+
+Em **Configuração → Notificações**, use **Enviar teste** para verificar a configuração efetiva após executar `php artisan optimize`. O painel distingue configuração incompleta, erros de conexão, TLS, autenticação e recusas do servidor. Em **Fechamentos do dia**, use **Tentar envio** para avisos pendentes ou que falharam. Chamadas fechadas sem destinatários podem ser enviadas após cadastrar os endereços.
+
+No cPanel, localize os dados de SMTP da caixa remetente em **Contas de e-mail → Conectar dispositivos**. Informe `MAIL_HOST`, `MAIL_PORT`, `MAIL_SCHEME`, `MAIL_USERNAME`, `MAIL_PASSWORD` e `MAIL_FROM_ADDRESS` no .env da hospedagem. A caixa SMTP deve corresponder à conta de e-mail autorizada. O aplicativo exige TLS.

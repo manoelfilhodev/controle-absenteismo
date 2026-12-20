@@ -56,6 +56,8 @@ class ClientContext
             '2026_12_19_000100_create_attendance_corrections.php',
             '2026_12_19_000300_add_third_party_roster.php',
             '2026_12_19_000400_create_planned_leaves.php',
+            '2026_12_20_000000_add_first_access_to_accounts.php',
+            '2026_12_20_000100_add_delivery_error_to_closures.php',
         ];
         return \Illuminate\Support\Facades\Artisan::call('migrate',[
             '--database'=>DB::getDefaultConnection(),
@@ -67,7 +69,7 @@ class ClientContext
     public function master(): ?Account
     {
         $id = $this->central()->table('master_registry')->where('id',1)->value('account_id');
-        return $id ? Account::on($this->centralName)->whereKey($id)->where('active',true)->where('role','admin')->first() : null;
+        return $id ? Account::on($this->centralName)->whereKey($id)->where('active',true)->where('role','admin')->where('must_change_password',false)->first() : null;
     }
 
     public function authorizedMaster(Request $request): ?Account

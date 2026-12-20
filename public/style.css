@@ -179,3 +179,6 @@ th{background:#222c39;color:#c6d2e3;white-space:nowrap;font-size:.82rem}
 .headcount-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
 @media(max-width:1040px){.headcount-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:600px){.headcount-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.password-reset summary{color:var(--brand);cursor:pointer;font-weight:650}
+.password-reset[open]{min-width:14rem;padding-bottom:.6rem}
+.password-reset form{padding-top:.5rem}

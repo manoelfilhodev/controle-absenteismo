@@ -34,11 +34,8 @@
 <label>Perfil<select id="account-role" name="role" required>@foreach ($roles as $key=>$label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select></label>
 <label id="account-team">Equipe do líder<select name="team"><option value="">Selecione a equipe</option>@foreach ($teams as $team)<option value="{{ $team }}">{{ teamName($teamLabels,$team) }}</option>@endforeach</select></label>
 <label>Nome<input name="name" maxlength="190" required></label>
-<div class="form-pair">
 <label>Crachá<input name="badge" inputmode="numeric" autocomplete="off" maxlength="20" required></label>
-<label><span id="account-secret-label">PIN ou senha</span><input name="pin" id="account-secret" autocomplete="new-password" type="password" minlength="6" maxlength="72" required></label>
-</div>
-<p id="account-secret-help">Use PIN de 6 a 12 dígitos para líder e senha de pelo menos 12 caracteres para os demais perfis.</p>
+<p>A senha inicial será a chapa. O usuário escolherá uma nova senha ao entrar.</p>
 <div class="actions"><button>Cadastrar usuário</button></div>
 </form>
 </section>
@@ -66,9 +63,20 @@
 <div class="table"><table><thead><tr><th>Nome</th><th>Crachá</th><th>Perfil</th><th>Equipe</th>@if ($admin)<th>Acesso</th>@endif</tr></thead><tbody>
 @foreach ($accounts as $account)
 <tr><td>{{ rosterLabel($account['name']) }}</td><td>{{ $account['badge'] }}</td>
-<td>{{ \App\Models\Account::ROLES[$account['role']] ?? $account['role'] }}</td><td>{{ teamName($teamLabels,$account['team']) ?: '—' }}</td>
+<td>{{ \App\Models\Account::ROLES[$account['role']] ?? $account['role'] }} @if ($account['must_change_password'])<small class="section-label">Troca de senha pendente</small>@endif</td><td>{{ teamName($teamLabels,$account['team']) ?: '—' }}</td>
 @if ($admin)
-<td>@if ($account['role']==='leader')<form method="post" action="{{ route('actions') }}">
+<td>
+@if ($account['id']!=$user['id'] && $account['badge']!==$masterBadge && ($account['role']!=='admin' || $master))
+<details class="password-reset"><summary>Redefinir senha</summary>
+<form method="post" action="{{ route('actions') }}">
+@csrf
+<input type="hidden" name="action" value="reset-account-password">
+<input type="hidden" name="id" value="{{ $account['id'] }}">
+<label>Senha temporária<input name="temporary_password" type="password" autocomplete="new-password" minlength="12" maxlength="72" required></label>
+<div class="actions"><button>Redefinir senha</button></div>
+</form></details>
+@endif
+@if ($account['role']==='leader')<form method="post" action="{{ route('actions') }}">
 @csrf
 <input type="hidden" name="action" value="disable"><input type="hidden" name="id" value="{{ $account['id'] }}"><button class="quiet">Desativar</button></form>@endif</td>
 @endif
@@ -87,6 +95,16 @@
 <input type="hidden" name="action" value="recipients">
 <label>Um destinatário por linha<textarea name="recipients" rows="6">{{ implode("\n",$recipients) }}</textarea></label>
 <div class="actions"><button>Salvar destinatários</button></div>
+</form>
+</section>
+<section class="panel feature-panel notification-panel">
+<h2>Testar envio de e-mail</h2>
+@if ($mailSetup)<p>{{ $mailSetup }}</p>@endif
+<form method="post" action="{{ route('actions') }}">
+@csrf
+<input type="hidden" name="action" value="test-mail">
+<label>E-mail de teste<input name="test_recipient" type="email" maxlength="190" required></label>
+<div class="actions"><button><x-icon name="mail" />Enviar teste</button></div>
 </form>
 </section>
 <section id="absence-alert" class="panel feature-panel notification-panel">

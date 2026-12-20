@@ -109,7 +109,8 @@ foreach ($history as $item) {
 <section class="panel"><h2>Fechamentos do dia</h2><div class="table"><table><thead><tr><th>Equipe</th><th>Turno</th><th>Responsável</th><th>Horário</th><th>E-mail</th><th>Chamada</th></tr></thead><tbody>
 <?php foreach ($calls as $row): ?><tr><td><?= e(teamName($teamLabels,$row['team'])) ?></td><td><?= e($row['shift']) ?></td><td><?= e(rosterLabel($row['author_name'])) ?></td><td><?= e(attendanceLocalTime($row['saved_at'])) ?></td><td>
 <?= e($delivery[$row['delivery']]) ?>
-<?php if ($admin && in_array($row['delivery'],['failed','pending'],true)): ?><form method="post" action="{{ route('actions') }}">@csrf
+<?php if ($admin && $row['delivery_error']): ?><p class="section-label"><?= e($row['delivery_error']) ?></p><?php endif ?>
+<?php if ($admin && in_array($row['delivery'],['disabled','failed','pending'],true)): ?><form method="post" action="{{ route('actions') }}">@csrf
 <input type="hidden" name="action" value="retry"><input type="hidden" name="id" value="<?= e($row['id']) ?>"><button class="quiet">Tentar envio</button></form><?php endif ?>
 </td><td><a href="?view=record&amp;id=<?= e($row['id']) ?>"><?= $canCorrect ? 'Ver ou corrigir' : 'Ver chamada' ?></a></td></tr><?php endforeach ?>
 <?php if ($day===date('Y-m-d')) foreach ($expected as $team): if (isset($closed[$team['team']][$team['shift']])) continue; ?>

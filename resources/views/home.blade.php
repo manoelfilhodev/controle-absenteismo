@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="theme-color" content="#10151d"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=quadro-1' }}"><script src="{{ asset('call.js').'?v=quadro-1' }}" defer></script>
+<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=acessos-smtp-1' }}"><script src="{{ asset('call.js').'?v=acessos-smtp-1' }}" defer></script>
 </head>
 <body class="{{ $user ? 'signed-in' : 'sign-in' }}">
 <div class="app-shell">
@@ -56,7 +56,7 @@
 <label>PIN ou senha<input name="password" type="password" autocomplete="current-password" maxlength="72" required></label>
 <button>Entrar</button>
 </form>
-<?php elseif ($view==='settings' && $canRegister): echo view('settings',compact('admin','section','teams','accounts','roles','recipients','user','teamLabels','activePeople','alertLimit','thirdPartyPeople') + (isset($providers) ? compact('providers','provider','providerPeople') : []))->render();
+<?php elseif ($view==='settings' && $canRegister): echo view('settings',compact('admin','section','teams','accounts','roles','recipients','user','teamLabels','activePeople','alertLimit','thirdPartyPeople','masterBadge','mailSetup','master') + (isset($providers) ? compact('providers','provider','providerPeople') : []))->render();
 elseif ($view==='clients' && $master): echo view('clients',compact('clients','client'))->render();
 elseif ($view==='leave' && $canSchedule): echo view('leave',$leavePage)->render();
 elseif ($view==='teams' && $canCorrect): echo view('teams',$teamsPage)->render();

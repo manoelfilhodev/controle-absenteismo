@@ -11,16 +11,17 @@ $app = Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->redirectGuestsTo('/');
         $middleware->web(append: [App\Http\Middleware\SelectClient::class]);
-        $middleware->trimStrings(except: ['pin','master_password']);
+        $middleware->trimStrings(except: ['pin','master_password','temporary_password']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['pin','master_password']);
+        $exceptions->dontFlash(['pin','master_password','temporary_password']);
     })
     ->create();
 
 $app->singleton(App\Support\ClientContext::class);
 
 $app->booted(function (): void {
+    Gate::before(fn(Account $account)=>$account->must_change_password ? false : null);
     Gate::define('manage-attendance', fn(Account $account)=>$account->active && $account->role==='admin');
     Gate::define('view-attendance', fn(Account $account)=>$account->active && in_array($account->role,[...Account::CORRECTION_ROLES,'hr'],true));
     Gate::define('correct-attendance', fn(Account $account)=>$account->active && in_array($account->role,Account::CORRECTION_ROLES,true));
