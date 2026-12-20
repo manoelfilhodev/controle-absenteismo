@@ -19,6 +19,7 @@
 2. Fechar uma chamada com falta, atestado e presença automática. Conferir data, turno, painel, onepage e aviso com destinatário de teste.
 3. Com RH e Supervisão, corrigir uma falta, checar motivo e trilha. Com líder, conferir ausência de acesso a correções gerenciais.
 4. Transferir responsável e um próprio e um terceiro. Conferir chamadas, escopo da nova equipe e histórico.
+   No mesmo roteiro visual, conferir o tema Systex Default no painel e no celular, foco de teclado, contraste de ações, seletor de ocorrência e cores do onepage exportado.
 5. Importar uma planilha completa de próprios e uma de terceiros. Conferir totais, estabilidade das chapas, turno ADM e ausência de efeitos sobre o outro cliente.
 6. Filtrar relatório por dia e período. Baixar Excel, salvar PDF pela impressão e conferir totais e paginação.
 7. Cadastrar feriado e operação especial no calendário e confirmar a mensagem na chamada do dia.

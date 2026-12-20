@@ -42,7 +42,7 @@ foreach ($history as $item) {
 <div class="actions"><button type="button" id="share-onepage" hidden>Compartilhar</button><a class="button quiet" id="download-onepage" hidden><x-icon name="download" /> Baixar PNG</a></div>
 </dialog>
 <template id="onepage-data">{{ json_encode($onepage, JSON_THROW_ON_ERROR) }}</template>
-<script src="{{ asset('onepage.js').'?v=3' }}" defer></script>
+<script src="{{ asset('onepage.js').'?v=systex-default-1' }}" defer></script>
 <section class="panel abs-summary">
 <div><span class="section-label">Absenteísmo <?= $shift==='' ? 'geral' : 'do turno '.e($shift) ?></span>
 <h2>{{ absenceRate($totals['rate']) }}</h2>

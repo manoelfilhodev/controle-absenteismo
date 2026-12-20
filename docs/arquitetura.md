@@ -42,4 +42,4 @@ erDiagram
 - **ADR-001** Preservar Blade e o monólito na homologação. O controller ainda agrega responsabilidades. Separar por caso de uso após cobertura e em PRs menores reduz a chance de regressão.
 - **ADR-002** Manter o isolamento lógico existente. Homologação e produção precisam de bancos físicos distintos. O prefixo por cliente é uma separação dentro de cada ambiente, com risco de consulta sem escopo.
 - **ADR-003** Documentar rotas web existentes. O padrão de API versionada se aplica se houver uma API pública futura.
-- **ADR-004** Manter o tema dark atual como exceção visual temporária. A aprovação da paleta oficial deve considerar legibilidade, contraste e uso no celular.
+- **ADR-004** Aplicar Systex Default na homologação. Os tokens visuais ficam em `public/style.css` e são usados também no onepage. A aprovação exige conferir contraste e uso da chamada no celular.
