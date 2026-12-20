@@ -8,12 +8,15 @@ class Account extends Authenticatable
 {
     public const ROLES = [
         'leader'=>'Líder',
+        'analyst'=>'Analista',
         'supervisor'=>'Supervisor',
         'coordinator'=>'Coordenador',
         'manager'=>'Gerente',
         'hr'=>'RH',
         'admin'=>'Administrador',
     ];
+
+    public const CALL_ROLES = ['leader','analyst'];
 
     public const CORRECTION_ROLES = ['admin','manager','coordinator','supervisor'];
 

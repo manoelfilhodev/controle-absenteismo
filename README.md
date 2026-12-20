@@ -96,3 +96,9 @@ Administradores podem redefinir a senha temporária de usuários operacionais e 
 Em **Configuração → Notificações**, use **Enviar teste** para verificar a configuração efetiva após executar `php artisan optimize`. O painel distingue configuração incompleta, erros de conexão, TLS, autenticação e recusas do servidor. Em **Fechamentos do dia**, use **Tentar envio** para avisos pendentes ou que falharam. Chamadas fechadas sem destinatários podem ser enviadas após cadastrar os endereços.
 
 No cPanel, localize os dados de SMTP da caixa remetente em **Contas de e-mail → Conectar dispositivos**. Informe `MAIL_HOST`, `MAIL_PORT`, `MAIL_SCHEME`, `MAIL_USERNAME`, `MAIL_PASSWORD` e `MAIL_FROM_ADDRESS` no .env da hospedagem. A caixa SMTP deve corresponder à conta de e-mail autorizada. O aplicativo exige TLS.
+
+### Visão da chamada e cobertura de equipe
+
+Mestre, coordenador e supervisor podem consultar a chamada de qualquer equipe do cliente atual. Para salvar, é preciso ter vínculo com a equipe e um perfil autorizado a lançar. Analistas têm as mesmas permissões de chamada dos líderes e podem cobrir a mesma equipe com crachá próprio. A data, a equipe e o turno continuam tendo um único fechamento.
+
+O RH pode cadastrar prestadoras e importar próprios e terceiros em **Configuração**. As configurações de avisos continuam disponíveis aos administradores.

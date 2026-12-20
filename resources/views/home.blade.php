@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="theme-color" content="#10151d"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=reset-1' }}"><script src="{{ asset('call.js').'?v=acessos-smtp-1' }}" defer></script>
+<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=frentes-1' }}"><script src="{{ asset('call.js').'?v=frentes-1' }}" defer></script>
 </head>
 <body class="{{ $user ? 'signed-in' : 'sign-in' }}">
 <div class="app-shell">
@@ -16,14 +16,14 @@
 @if ($canCorrect)
 <a href="?view=teams" @if ($view==='teams') aria-current="page" @endif><x-icon name="users" />Equipes</a>
 @endif
-@if ($canLaunch && $user['team'])
-<a href="?view=call" @if ($view==='call') aria-current="page" @endif><x-icon name="clipboard" />Chamada</a>
+@if (($canLaunch && $user['team']) || $canInspectCall)
+<a href="?view=call" @if ($view==='call') aria-current="page" @endif><x-icon name="clipboard" />{{ $canInspectCall ? 'Visão da chamada' : 'Chamada' }}</a>
 @endif
 @if ($canSchedule)
 <a href="?view=leave" @if ($view==='leave') aria-current="page" @endif><x-icon name="calendar" />Férias e afastamentos</a>
 @endif
 @if ($canRegister)
-<a href="?view=settings" @if ($view==='settings') aria-current="page" @endif><x-icon name="settings" />{{ $admin ? 'Configuração' : 'Usuários' }}</a>
+<a href="?view=settings" @if ($view==='settings') aria-current="page" @endif><x-icon name="settings" />{{ $canHeadcount ? 'Configuração' : 'Usuários' }}</a>
 @endif
 @if ($master)
 <a href="?view=clients" @if ($view==='clients') aria-current="page" @endif><x-icon name="users" />Clientes</a>
@@ -38,7 +38,7 @@
 <main class="workspace {{ $view==='call' && $user ? 'call-workspace' : '' }}">
 @if ($user)
 <header class="page-head">
-<h1>{{ ['dashboard'=>'Painel de absenteísmo','settings'=>$admin ? 'Configuração' : 'Usuários','record'=>'Detalhes da chamada','clients'=>'Clientes','teams'=>'Equipes','leave'=>'Férias e afastamentos'][$view] ?? 'Chamada do turno' }}</h1>
+<h1>{{ ['dashboard'=>'Painel de absenteísmo','settings'=>$canHeadcount ? 'Configuração' : 'Usuários','record'=>'Detalhes da chamada','clients'=>'Clientes','teams'=>'Equipes','leave'=>'Férias e afastamentos'][$view] ?? 'Chamada do turno' }}</h1>
 <span class="account">{{ rosterLabel($client->name) }} · {{ rosterLabel($user['name']) }} · {{ $master ? 'Mestre' : (\App\Models\Account::ROLES[$user['role']] ?? '') }}</span>
 </header>
 @endif
@@ -56,7 +56,7 @@
 <label>PIN ou senha<input name="password" type="password" autocomplete="current-password" maxlength="72" required></label>
 <button>Entrar</button>
 </form>
-<?php elseif ($view==='settings' && $canRegister): echo view('settings',compact('admin','section','teams','accounts','roles','recipients','user','teamLabels','activePeople','alertLimit','thirdPartyPeople','masterBadge','mailSetup','master') + (isset($providers) ? compact('providers','provider','providerPeople') : []))->render();
+<?php elseif ($view==='settings' && $canRegister): echo view('settings',compact('admin','canHeadcount','section','teams','accounts','roles','recipients','user','teamLabels','activePeople','alertLimit','thirdPartyPeople','masterBadge','mailSetup','master') + (isset($providers) ? compact('providers','provider','providerPeople') : []))->render();
 elseif ($view==='clients' && $master): echo view('clients',compact('clients','client'))->render();
 elseif ($view==='leave' && $canSchedule): echo view('leave',$leavePage)->render();
 elseif ($view==='teams' && $canCorrect): echo view('teams',$teamsPage)->render();
@@ -64,15 +64,27 @@ elseif ($view==='dashboard' && $canView): echo view('dashboard',$dashboard)->ren
 elseif ($view==='record' && $canView): echo view('record',compact('closure','punches','correctionHistory','canCorrect','teamLabels'))->render(); ?>
 <?php else: ?>
 <section class="panel call-panel">
-<div class="team-head"><div><span class="section-label">Equipe</span><h2><?= e(teamName($teamLabels,$user['team']) ?: 'Equipe sem vínculo') ?></h2></div>
+<div class="team-head"><div><span class="section-label">Equipe</span><h2><?= e(teamName($teamLabels,$selectedTeam) ?: 'Equipe sem vínculo') ?></h2></div>
 <?php if ($people): ?><span class="shift-label">Turno <?= e($shift) ?></span><?php endif ?></div>
-<?php if ($people): ?>
+<?php if ($people || $callTeams): ?>
 <form method="get" class="filters call-filters">
 <input type="hidden" name="view" value="call">
+@if ($canInspectCall)
+<label>Equipe<select name="team">@foreach ($callTeams as $team)<option value="{{ $team }}" @selected($selectedTeam===$team)>{{ teamName($teamLabels,$team) }}</option>@endforeach</select></label>
+@endif
 <label>Data<select name="day"><?php foreach ($days as $date): ?><option value="<?= e($date) ?>" <?= $date===$day?'selected':'' ?>><?= e(date('d/m/Y',strtotime($date))) ?></option><?php endforeach ?></select></label>
 <?php if (count($shifts)>1): ?><label>Turno<select name="shift"><?php foreach ($shifts as $item): ?><option <?= $item===$shift?'selected':'' ?>><?= e($item) ?></option><?php endforeach ?></select></label><?php else: ?><input type="hidden" name="shift" value="<?= e($shift) ?>"><?php endif ?>
 <button class="quiet">Aplicar</button></form>
-<?php if ($closed): ?><p class="message">Fechada por <?= e(rosterLabel($closed['author_name'])) ?> em <?= e(attendanceLocalTime($closed['saved_at'])) ?>.</p>
+<?php if ($closed): ?><p class="message">Fechada por <?= e(rosterLabel($closed['author_name'])) ?> em <?= e(attendanceLocalTime($closed['saved_at'])) ?>.
+@if ($canInspectCall)<a href="{{ route('home',['view'=>'record','id'=>$closed['id']]) }}">Ver registros</a>@endif
+</p>
+<?php elseif (!$canSubmitCall): ?>
+<p>Chamada pendente · {{ count($people) }} colaboradores da equipe. Consulte abaixo os períodos registrados pelo RH.</p>
+<div class="table"><table><thead><tr><th>Colaborador</th><th>Chapa</th><th>Setor</th><th>Situação</th></tr></thead><tbody>
+@foreach ($people as $person)
+<tr><td>{{ rosterLabel($person['name']) }}</td><td>{{ $person['person_badge'] ?: '—' }}</td><td>{{ rosterLabel($person['area']) }}</td><td>{{ STATUSES[$person['planned_status']] ?? 'Aguardando chamada' }}</td></tr>
+@endforeach
+</tbody></table></div>
 <?php else: ?>
 <p>Marque só as ocorrências. Os períodos do RH aparecem automaticamente. Quem ficar sem ocorrência será confirmado como presente ao salvar.</p>
 <form method="post" action="{{ route('actions') }}" id="call-form">

@@ -78,7 +78,7 @@ if (accountRole) {
   const teamLabel = document.querySelector('#account-team');
   const team = teamLabel.querySelector('select');
   const updateAccountForm = () => {
-    const leader = accountRole.value === 'leader';
+    const leader = ['leader', 'analyst'].includes(accountRole.value);
     teamLabel.hidden = !leader;
     team.disabled = !leader;
     team.required = leader;

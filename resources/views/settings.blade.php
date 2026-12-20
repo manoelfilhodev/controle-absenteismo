@@ -1,6 +1,6 @@
-@if ($admin)
+@if ($canHeadcount)
 <nav class="settings-tabs" aria-label="Configuração">
-@foreach (['headcount'=>['Headcount','sheet'],'third-party'=>['Terceiros','users'],'access'=>['Acessos','users'],'mail'=>['Notificações','mail']] as $key=>[$label,$icon])
+@foreach (['headcount'=>['Headcount','sheet'],'third-party'=>['Terceiros','users'],'access'=>['Acessos','users']] + ($admin ? ['mail'=>['Notificações','mail']] : []) as $key=>[$label,$icon])
 <a href="?view=settings&amp;section={{ $key }}" @if ($section===$key) aria-current="page" @endif><x-icon :name="$icon" />{{ $label }}</a>
 @endforeach
 </nav>
@@ -32,7 +32,7 @@
 @csrf
 <input type="hidden" name="action" value="register">
 <label>Perfil<select id="account-role" name="role" required>@foreach ($roles as $key=>$label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select></label>
-<label id="account-team">Equipe do líder<select name="team"><option value="">Selecione a equipe</option>@foreach ($teams as $team)<option value="{{ $team }}">{{ teamName($teamLabels,$team) }}</option>@endforeach</select></label>
+<label id="account-team">Equipe de atuação<select name="team"><option value="">Selecione a equipe</option>@foreach ($teams as $team)<option value="{{ $team }}">{{ teamName($teamLabels,$team) }}</option>@endforeach</select></label>
 <label>Nome<input name="name" maxlength="190" required></label>
 <label>Crachá<input name="badge" inputmode="numeric" autocomplete="off" maxlength="20" required></label>
 <p>A senha inicial será a chapa. O usuário escolherá uma nova senha ao entrar.</p>
@@ -76,7 +76,7 @@
 <div class="actions"><button>Redefinir senha</button></div>
 </form></details>
 @endif
-@if ($account['role']==='leader')<form method="post" action="{{ route('actions') }}">
+@if (in_array($account['role'],\App\Models\Account::CALL_ROLES,true))<form method="post" action="{{ route('actions') }}">
 @csrf
 <input type="hidden" name="action" value="disable"><input type="hidden" name="id" value="{{ $account['id'] }}"><button class="quiet">Desativar</button></form>@endif</td>
 @endif

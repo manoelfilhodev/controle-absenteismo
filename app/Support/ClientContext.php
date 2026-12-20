@@ -58,6 +58,7 @@ class ClientContext
             '2026_12_19_000400_create_planned_leaves.php',
             '2026_12_20_000000_add_first_access_to_accounts.php',
             '2026_12_20_000100_add_delivery_error_to_closures.php',
+            '2026_12_20_000200_allow_shared_team_access.php',
         ];
         return \Illuminate\Support\Facades\Artisan::call('migrate',[
             '--database'=>DB::getDefaultConnection(),

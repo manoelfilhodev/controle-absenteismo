@@ -36,14 +36,16 @@ class AttendanceController
         $canRegister = Gate::allows('register-accounts');
         $canCorrect = Gate::allows('correct-attendance');
         $canSchedule = Gate::allows('schedule-leave');
-        $canLaunch = $user && ($user['role']==='leader' || $admin);
+        $canHeadcount = Gate::allows('manage-headcount');
+        $canLaunch = $user && (in_array($user['role'],Account::CALL_ROLES,true) || $admin);
+        $canInspectCall = $user && ($master || in_array($user['role'],['coordinator','supervisor'],true));
         $views = array_filter([
             $canView ? 'dashboard' : null,
             $canView ? 'record' : null,
             $canCorrect ? 'teams' : null,
             $canSchedule ? 'leave' : null,
             $canRegister ? 'settings' : null,
-            $canLaunch ? 'call' : null,
+            ($canLaunch || $canInspectCall) ? 'call' : null,
             $master ? 'clients' : null,
         ]);
         $requestedView = $request->query('view');
@@ -52,7 +54,7 @@ class AttendanceController
         $view = in_array($requestedView,$views,true) ? $requestedView : ($canView ? 'dashboard' : 'call');
         $flash = session('message');
         $teamLabels = $user ? teamNames($db) : [];
-        $data = compact('user','admin','view','flash','teamLabels','canView','canRegister','canCorrect','canSchedule','canLaunch','client','clientOptions','master');
+        $data = compact('user','admin','view','flash','teamLabels','canView','canRegister','canCorrect','canSchedule','canLaunch','canInspectCall','canHeadcount','client','clientOptions','master');
         if ($view==='clients') {
             $data['clients'] = $context->clients();
         } elseif ($view==='settings') {
@@ -61,12 +63,13 @@ class AttendanceController
             $roles = $admin ? Account::ROLES : array_diff_key(Account::ROLES,['admin'=>true]);
             $recipients = $admin ? json_decode(sql($db,"SELECT value FROM settings WHERE name='recipients'")->fetchColumn() ?: '[]',true) : [];
             $section = $request->query('section', 'headcount');
-            $section = $admin ? (in_array($section,['headcount','third-party','access','mail'],true) ? $section : 'headcount') : 'access';
+            $allowedSections = $admin ? ['headcount','third-party','access','mail'] : ['headcount','third-party','access'];
+            $section = in_array($section,$allowedSections,true) ? $section : 'headcount';
             $masterBadge = $admin ? $context->master()?->badge : null;
             $mailSetup = $admin ? smtpSetupProblem() : null;
             $alertLimit = $admin ? absenceAlertLimit($db) : 0;
-            $activePeople = $admin ? DB::table('people')->where('active',true)->count() : 0;
-            $thirdPartyPeople = $admin ? DB::table('people')->where('active',true)->whereNotNull('provider_id')->count() : 0;
+            $activePeople = $canHeadcount ? DB::table('people')->where('active',true)->count() : 0;
+            $thirdPartyPeople = $canHeadcount ? DB::table('people')->where('active',true)->whereNotNull('provider_id')->count() : 0;
             $data += compact('teams','accounts','roles','recipients','section','activePeople','alertLimit','thirdPartyPeople','masterBadge','mailSetup');
             if ($section==='third-party') {
                 $providers = DB::table('providers')->orderBy('name')->get();
@@ -96,11 +99,19 @@ class AttendanceController
             $today = date('Y-m-d');
             $days = [$today,date('Y-m-d',strtotime('-1 day'))];
             $day = in_array($request->query('day'),$days,true) ? $request->query('day') : $today;
-            $shifts = sql($db,'SELECT DISTINCT shift FROM people WHERE team=? AND active=1 ORDER BY shift',[$user['team']])->fetchAll(PDO::FETCH_COLUMN);
+            $callTeams = $canInspectCall ? sql($db,'SELECT DISTINCT team FROM people WHERE active=1 ORDER BY team')->fetchAll(PDO::FETCH_COLUMN) : [];
+            $selectedTeam = $user['team'] ?? '';
+            if ($canInspectCall) {
+                $requestedTeam = $request->query('team');
+                $selectedTeam = in_array($requestedTeam,$callTeams,true)
+                    ? $requestedTeam : (in_array($selectedTeam,$callTeams,true) ? $selectedTeam : ($callTeams[0] ?? ''));
+            }
+            $canSubmitCall = $canLaunch && $selectedTeam!=='' && $selectedTeam===$user['team'];
+            $shifts = sql($db,'SELECT DISTINCT shift FROM people WHERE team=? AND active=1 ORDER BY shift',[$selectedTeam])->fetchAll(PDO::FETCH_COLUMN);
             $shift = in_array($request->query('shift'),$shifts,true) ? $request->query('shift') : ($shifts[0] ?? '');
-            $people = shiftRoster($db,$user,$shift,$day);
-            $closed = sql($db,'SELECT author_name,saved_at FROM closures WHERE call_day=? AND team=? AND shift=?',[$day,$user['team'],$shift])->fetch();
-            $data += compact('day','days','shift','shifts','people','closed');
+            $people = shiftRoster($db,['team'=>$selectedTeam],$shift,$day);
+            $closed = sql($db,'SELECT id,author_name,saved_at FROM closures WHERE call_day=? AND team=? AND shift=?',[$day,$selectedTeam,$shift])->fetch();
+            $data += compact('day','days','shift','shifts','people','closed','callTeams','selectedTeam','canSubmitCall');
         }
         return response()->view('home',$data)->header('Cache-Control','no-store');
     }
@@ -140,7 +151,7 @@ class AttendanceController
         $db = DB::connection()->getPdo();
         $user = $account->toArray();
         if ($action === 'save') {
-            abort_unless($account->role==='leader' || $account->role==='admin',403);
+            abort_unless(in_array($account->role,[...Account::CALL_ROLES,'admin'],true),403);
             $request->validate(['day'=>'required|string','shift'=>'required|string|max:16',
                 'version'=>'required|string|size:64','status'=>'sometimes|array','status.*'=>'nullable|string']);
             $day = $request->input('day');
@@ -170,7 +181,7 @@ class AttendanceController
             Gate::authorize('register-accounts');
             return $this->register($request,$user);
         }
-        Gate::authorize('manage-attendance');
+        Gate::authorize(in_array($action,['import','import-third','provider'],true) ? 'manage-headcount' : 'manage-attendance');
         return $this->manage($request,$db,$user,$action,$input);
     }
 
@@ -285,12 +296,12 @@ class AttendanceController
         ]);
         $role = $values['role'];
         $team = null;
-        if ($role==='leader') {
+        if (in_array($role,Account::CALL_ROLES,true)) {
             $team = $values['team'] ?? null;
             if (!$team || !DB::table('people')->where('team',$team)->where('active',true)->exists()) {
-                return $this->message('Selecione uma equipe ativa para o líder.',$section);
+                return $this->message('Selecione uma equipe ativa para este perfil.',$section);
             }
-            if (str_starts_with($team,'responsavel:') && $team!=='responsavel:'.$values['badge']) {
+            if ($role==='leader' && str_starts_with($team,'responsavel:') && $team!=='responsavel:'.$values['badge']) {
                 return $this->message('Use o crachá do responsável informado no Excel.',$section);
             }
         }
@@ -491,8 +502,8 @@ class AttendanceController
                 return $this->message('Equipe de teste desvinculada.', $settingsPage);
             }
             if ($action === 'disable') {
-                sql($db,"UPDATE accounts SET active=0,team=NULL WHERE id=? AND role='leader'", [(int)($input['id'] ?? 0)]);
-                return $this->message('Acesso do líder desativado.', $settingsPage);
+                sql($db,"UPDATE accounts SET active=0,team=NULL WHERE id=? AND role IN ('leader','analyst')", [(int)($input['id'] ?? 0)]);
+                return $this->message('Acesso do usuário desativado.', $settingsPage);
             }
             if ($action === 'bind') {
                 $team = trim((string)($input['team'] ?? ''));
@@ -616,10 +627,8 @@ class AttendanceController
             ['name'=>'team_names','value'=>json_encode($teamNames + teamNames($db),JSON_THROW_ON_ERROR)],['name'],['value']
         );
         foreach (array_keys($teamNames) as $teamId) {
-            if (!Account::where('team',$teamId)->where('active',true)->exists()) {
-                Account::where('badge',substr($teamId,strlen('responsavel:')))
-                    ->where('active',true)->where('role','leader')->update(['team'=>$teamId]);
-            }
+            Account::where('badge',substr($teamId,strlen('responsavel:')))
+                ->where('active',true)->where('role','leader')->update(['team'=>$teamId]);
         }
     }
 
