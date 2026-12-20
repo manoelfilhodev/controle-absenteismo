@@ -799,6 +799,10 @@ class AttendanceController
             WHERE c.call_day=? $shiftWhere AND a.status IN ('FALTA','ATESTADO') ORDER BY c.shift,a.area,a.person_name",$dailyArgs);
         $allCalls = sql($db,'SELECT * FROM closures WHERE call_day=? ORDER BY shift,team',[$day])->fetchAll();
         $calls = $shift==='' ? $allCalls : array_values(array_filter($allCalls,fn($call)=>$call['shift']===$shift));
+        $activeGroups = DB::table('people')->where('active',true)
+            ->when($shift!=='',fn($query)=>$query->where('shift',$shift))
+            ->select('shift','team','area')->selectRaw('COUNT(*) AS total')
+            ->groupBy('shift','team','area')->orderBy('shift')->orderBy('team')->orderBy('area')->get();
         $allExpected = sql($db,'SELECT DISTINCT team,shift FROM people WHERE active=1 ORDER BY shift,team')->fetchAll();
         $expected = $shift==='' ? $allExpected : array_values(array_filter($allExpected,fn($entry)=>$entry['shift']===$shift));
         $closed = [];
@@ -854,6 +858,6 @@ class AttendanceController
         ] + $dayTotals;
         $availableShifts = sql($db,'SELECT shift FROM people UNION SELECT shift FROM closures ORDER BY shift')->fetchAll(PDO::FETCH_COLUMN);
         $delivery = ['disabled'=>'Sem destinatários','pending'=>'Pendente','sending'=>'Em envio','sent'=>'Aceito pelo SMTP','failed'=>'Falhou'];
-        return compact('day','from','to','shift','counts','history','ranking','absent','calls','expected','closed','availableShifts','delivery','teamLabels','onepage','breakdown','totals','dayTotals','windowStart','alerts','alertLimit','headcount');
+        return compact('day','from','to','shift','counts','history','ranking','absent','calls','expected','closed','availableShifts','delivery','teamLabels','onepage','breakdown','totals','dayTotals','windowStart','alerts','alertLimit','headcount','activeGroups');
     }
 }

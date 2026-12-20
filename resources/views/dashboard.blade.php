@@ -58,6 +58,16 @@ foreach ($history as $item) {
 </tbody></table></div>
 <p class="section-label">Impacto no dia = ausências do turno ÷ total previsto apurado no dia.</p>
 </section>
+<section class="panel">
+<div class="panel-head"><div><h2>Equipes e setores ativos</h2><p>Quadro cadastrado e situação da chamada no dia selecionado.</p></div></div>
+<div class="table"><table><thead><tr><th>Equipe</th><th>Setor</th><th>Turno</th><th>Ativos</th><th>Chamada</th></tr></thead><tbody>
+@forelse ($activeGroups as $group)
+<tr><td>{{ teamName($teamLabels,$group->team) }}</td><td>{{ rosterLabel($group->area) ?: '—' }}</td>
+<td>{{ $group->shift }}</td><td><strong>{{ $group->total }}</strong></td>
+<td>{{ isset($closed[$group->team][$group->shift]) ? 'Fechada' : 'Sem fechamento' }}</td></tr>
+@empty<tr><td colspan="5">Nenhuma equipe ativa neste filtro.</td></tr>@endforelse
+</tbody></table></div>
+</section>
 <section class="kpis" aria-label="Indicadores do dia">
 <?php foreach (['Ausências'=>($counts['FALTA']??0)+($counts['ATESTADO']??0), 'Faltas'=>$counts['FALTA']??0,
     'Atestados'=>$counts['ATESTADO']??0,'Presenças'=>$counts['PRESENTE']??0,'Folgas'=>$counts['FOLGA']??0,
