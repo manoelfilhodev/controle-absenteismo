@@ -6,11 +6,11 @@
 </div>
 <div class="record-list">
 @foreach ($punches as $punch)
-<article class="roster-record">
+<article class="roster-record" id="registro-{{ $punch['person_id'] }}">
 <div class="record-summary"><div><strong>{{ rosterLabel($punch['person_name']) }}</strong><p>{{ rosterLabel($punch['area']) }}</p></div>
 <span class="status-tag {{ $punch['status']==='FALTA' ? 'status-absence' : '' }}">{{ STATUSES[$punch['status']] }}</span></div>
 @if ($canCorrect)
-<details>
+<details @if (request()->query('person')===(string)$punch['person_id']) open @endif>
 <summary>Corrigir lançamento</summary>
 <form method="post" action="{{ route('actions') }}">
 @csrf

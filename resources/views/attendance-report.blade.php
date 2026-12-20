@@ -27,7 +27,7 @@
 <section class="panel">
     <div class="panel-head"><div><h2>Registros de chamada</h2><p>{{ number_format($records->total(),0,',','.') }} no filtro selecionado.</p></div></div>
     <div class="table"><table>
-        <thead><tr><th>Dia</th><th>Colaborador</th><th>Turno</th><th>Equipe</th><th>Setor</th><th>Vínculo</th><th>Status</th></tr></thead>
+        <thead><tr><th>Dia</th><th>Colaborador</th><th>Turno</th><th>Equipe</th><th>Setor</th><th>Vínculo</th><th>Status</th>@if ($canCorrect)<th>Ação</th>@endif</tr></thead>
         <tbody>
         @forelse ($records as $record)
         <tr>
@@ -38,9 +38,12 @@
             <td>{{ rosterLabel($record->area) }}</td>
             <td>{{ $record->employment_kind==='third' ? 'Terceiro' : 'Próprio' }}</td>
             <td><span class="status-tag">{{ STATUSES[$record->status] ?? $record->status }}</span></td>
+            @if ($canCorrect)
+            <td><a href="{{ route('home',['view'=>'record','id'=>$record->closure_id,'person'=>$record->person_id]) }}#registro-{{ $record->person_id }}" aria-label="Corrigir status de {{ rosterLabel($record->person_name) }}">Corrigir status</a></td>
+            @endif
         </tr>
         @empty
-        <tr><td colspan="7">Nenhum registro de chamada para este filtro.</td></tr>
+        <tr><td colspan="{{ $canCorrect ? 8 : 7 }}">Nenhum registro de chamada para este filtro.</td></tr>
         @endforelse
         </tbody>
     </table></div>

@@ -85,7 +85,7 @@ class AttendanceController
         } elseif ($view==='teams') {
             $data['teamsPage'] = $this->teams($request,$teamLabels,Gate::allows('transfer-team'),$canHeadcount);
         } elseif ($view==='report') {
-            $data['report'] = $this->attendanceReport($request,$teamLabels);
+            $data['report'] = $this->attendanceReport($request,$teamLabels) + compact('canCorrect');
         } elseif ($view==='dashboard') {
             $data['dashboard'] = $this->dashboard($db,$request,$teamLabels) + compact('admin','canCorrect');
         } elseif ($view==='record') {
@@ -921,7 +921,7 @@ class AttendanceController
         }
         $records = $records->orderByDesc('calls.call_day')->orderBy('calls.shift')
             ->orderBy('punches.person_name')->orderBy('calls.id')->orderBy('punches.person_id')
-            ->paginate(50,['calls.call_day','calls.shift','calls.team','punches.person_name',
+            ->paginate(50,['calls.id as closure_id','calls.call_day','calls.shift','calls.team','punches.person_id','punches.person_name',
                 'punches.area','punches.status','punches.employment_kind'])->withQueryString();
 
         return compact('from','to','status','counts','records','teamLabels');
