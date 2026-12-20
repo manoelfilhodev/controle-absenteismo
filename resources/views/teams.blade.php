@@ -12,13 +12,43 @@
 
 <section class="panel">
 <div class="panel-head"><div><h2>Equipes ativas</h2><p>Efetivo cadastrado por turno e responsável.</p></div></div>
-<div class="table"><table><thead><tr><th>Equipe</th><th>Turno</th><th>Próprios</th><th>Terceiros</th><th>Total</th></tr></thead><tbody>
+<div class="table"><table><thead><tr><th>Equipe</th><th>Responsável atual</th><th>Turno</th><th>Próprios</th><th>Terceiros</th><th>Total</th>@if ($canTransfer)<th>Ação</th>@endif</tr></thead><tbody>
 @forelse ($summary as $group)
 <tr><td><a href="{{ route('home',['view'=>'teams','team'=>$group->team,'shift'=>$group->shift]) }}#colaboradores">{{ teamName($teamLabels,$group->team) }}</a></td>
-<td>{{ $group->shift }}</td><td>{{ $group->total - $group->third }}</td><td>{{ $group->third }}</td><td><strong>{{ $group->total }}</strong></td></tr>
-@empty<tr><td colspan="5">Nenhuma equipe ativa neste filtro.</td></tr>@endforelse
+<td>{{ $teamLeaders->get($group->team, collect())->pluck('name')->map(fn($name)=>rosterLabel($name))->implode(', ') ?: 'Sem líder vinculado' }}</td>
+<td>{{ $group->shift }}</td><td>{{ $group->total - $group->third }}</td><td>{{ $group->third }}</td><td><strong>{{ $group->total }}</strong></td>
+@if ($canTransfer)
+<td>@if ($group->team!=='Sem líder cadastrado')
+<a href="{{ route('home',['view'=>'teams','team'=>$group->team]) }}#responsavel">Trocar responsável</a>
+@endif</td>
+@endif
+</tr>
+@empty<tr><td colspan="{{ $canTransfer ? 7 : 6 }}">Nenhuma equipe ativa neste filtro.</td></tr>@endforelse
 </tbody></table></div>
 </section>
+
+@if ($canTransfer && $team!=='' && $team!=='Sem líder cadastrado')
+<section id="responsavel" class="panel">
+<div class="panel-head"><div><h2>Trocar responsável</h2><p>{{ teamName($teamLabels,$team) }}</p></div></div>
+@if ($availableLeaders->isEmpty())
+<p>Cadastre um líder sem equipe em <a href="{{ route('home',['view'=>'settings','section'=>'access']) }}">Configuração → Acessos</a>.</p>
+@else
+<form method="post" action="{{ route('actions') }}">
+@csrf
+<input type="hidden" name="action" value="transfer-team">
+<input type="hidden" name="team" value="{{ $team }}">
+<label>Novo responsável<select name="leader_id" required>
+<option value="">Selecione um líder</option>
+@foreach ($availableLeaders as $leader)
+<option value="{{ $leader->id }}">{{ rosterLabel($leader->name) }} · {{ $leader->badge }}</option>
+@endforeach
+</select></label>
+<p>O líder escolhido assume as próximas chamadas de todos os turnos da equipe. O vínculo dos demais líderes da equipe será removido.</p>
+<div class="actions"><button>Confirmar troca</button></div>
+</form>
+@endif
+</section>
+@endif
 
 <section id="colaboradores" class="panel">
 <div class="panel-head"><div><h2>Colaboradores</h2><p>{{ $roster->total() }} no filtro selecionado.</p></div></div>

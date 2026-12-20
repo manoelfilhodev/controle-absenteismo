@@ -32,7 +32,7 @@
 @csrf
 <input type="hidden" name="action" value="register">
 <label>Perfil<select id="account-role" name="role" required>@foreach ($roles as $key=>$label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select></label>
-<label id="account-team">Equipe de atuação<select name="team"><option value="">Selecione a equipe</option>@foreach ($teams as $team)<option value="{{ $team }}">{{ teamName($teamLabels,$team) }}</option>@endforeach</select></label>
+<label id="account-team">Equipe de atuação<select name="team"><option value="">Sem equipe (apenas para líder)</option>@foreach ($teams as $team)<option value="{{ $team }}">{{ teamName($teamLabels,$team) }}</option>@endforeach</select></label>
 <label>Nome<input name="name" maxlength="190" required></label>
 <label>Crachá<input name="badge" inputmode="numeric" autocomplete="off" maxlength="20" required></label>
 <p>A senha inicial será a chapa. O usuário escolherá uma nova senha ao entrar.</p>
