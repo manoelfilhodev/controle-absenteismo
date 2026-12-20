@@ -27,6 +27,7 @@
 @endif
 @if ($master)
 <a href="?view=clients" @if ($view==='clients') aria-current="page" @endif><x-icon name="users" />Clientes</a>
+<a href="{{ route('home',['view'=>'clients']) }}#zerar-registros"><x-icon name="alert" />Zerar registros</a>
 @endif
 </nav>
 <form class="exit-form" method="post" action="{{ route('actions') }}">

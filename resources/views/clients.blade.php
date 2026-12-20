@@ -23,8 +23,8 @@
 </form>
 </section>
 </div>
-<section class="panel">
-<h2>Zerar registros de {{ $client->name }}</h2>
+<section id="zerar-registros" class="panel" aria-labelledby="reset-heading" tabindex="-1">
+<h2 id="reset-heading">Zerar registros de {{ $client->name }}</h2>
 <p>Escolha quais registros apagar deste cliente. Todas as opções preservam os usuários, as senhas e os perfis de acesso.</p>
 <form method="post" action="{{ route('actions') }}" autocomplete="off">
 @csrf
