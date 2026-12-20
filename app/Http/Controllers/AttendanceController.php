@@ -238,6 +238,7 @@ class AttendanceController
         $values = $request->validate([
             'reset_client_id'=>'required|integer','confirm_client'=>'required|string|max:100',
             'master_password'=>'required|string|max:72',
+            'reset_scope'=>'required|in:calls,periods,headcount',
         ]);
         $current = $context->current();
         if ((int)$values['reset_client_id']!==(int)$current->id || $values['confirm_client']!==$current->name) {
@@ -249,17 +250,27 @@ class AttendanceController
         if (!Hash::check($values['master_password'],$master->secret_hash)) {
             return $this->message('Senha mestre incorreta.',$back);
         }
-        DB::transaction(function (): void {
+        $scope = $values['reset_scope'];
+        DB::transaction(function () use ($scope): void {
             DB::table('attendance_corrections')->delete();
             DB::table('attendance')->delete();
             DB::table('closures')->delete();
-            DB::table('planned_leaves')->delete();
-            DB::table('people')->delete();
-            DB::table('accounts')->update(['team'=>null]);
-            DB::table('settings')->where('name','team_names')->delete();
+            if ($scope==='periods' || $scope==='headcount') {
+                DB::table('planned_leaves')->delete();
+            }
+            if ($scope==='headcount') {
+                DB::table('people')->delete();
+                DB::table('accounts')->whereNotNull('team')->update(['team'=>null]);
+                DB::table('settings')->where('name','team_names')->delete();
+            }
         },3);
         RateLimiter::clear($limitKey);
-        return $this->message('Chamadas, correções, períodos do RH e headcount foram zerados para '.$current->name.'.',$back);
+        $removed = match ($scope) {
+            'calls' => 'Chamadas e correções apagadas',
+            'periods' => 'Chamadas, correções, férias e afastamentos apagados',
+            'headcount' => 'Chamadas, correções, períodos do RH e headcount apagados',
+        };
+        return $this->message($removed.' para '.$current->name.'. Os acessos foram preservados.',$back);
     }
 
     private function register(Request $request, array $user): RedirectResponse

@@ -61,7 +61,7 @@ Depois de atualizar o código, rode `php artisan migrate --force`. A instalaçã
 
 Ative o primeiro acesso mestre com `php artisan attendance:master SEU_CRACHA`. O comando pede a senha atual do administrador. Entre novamente para abrir **Clientes**. Ali o mestre cria clientes, seleciona a base em uso e pode copiar o link de acesso. Cada cliente tem contas, equipes, headcount, avisos e chamadas próprios. Os crachás podem se repetir em clientes diferentes.
 
-A opção **Zerar registros** exige o nome exato do cliente selecionado e a senha mestre. A operação apaga headcount, chamadas e correções, remove vínculos ativos de equipe e preserva as contas e preferências desse cliente. Faça um backup antes de limpar uma base.
+A opção **Zerar registros** exige o nome exato do cliente selecionado e a senha mestre. Escolha entre apagar só chamadas e correções, incluir férias e afastamentos ou apagar também o headcount. Todas as opções preservam as contas, senhas, perfis e preferências. A limpeza do headcount também desvincula os usuários das equipes. Faça um backup antes de limpar uma base.
 
 ## Absenteísmo e alertas
 
@@ -75,7 +75,7 @@ Em **Configuração → Terceiros**, o administrador cadastra a prestadora e imp
 
 A chamada reúne próprios e terceiros da equipe em uma única lista. No painel, **Onepage geral** consolida o total, e **Próprios e terceiros** mostra as duas apurações separadas, com taxa por turno em cada grupo. O vínculo é guardado no fechamento. Registros anteriores à inclusão de terceiros são tratados como próprios.
 
-Ao zerar, são apagados os lançamentos, as correções e o headcount do cliente selecionado. As empresas terceiras cadastradas, as contas e as preferências permanecem para uso na próxima importação.
+As prestadoras permanecem cadastradas após o reset da base operacional.
 
 A tela **Equipes** mostra todo o efetivo ativo do cliente atual para administrador, gerente, coordenador e supervisor. Filtros por turno, equipe e colaborador ajudam a localizar próprios e terceiros. O mestre usa **Clientes** para mudar de base.
 

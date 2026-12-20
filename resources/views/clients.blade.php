@@ -25,13 +25,22 @@
 </div>
 <section class="panel">
 <h2>Zerar registros de {{ $client->name }}</h2>
-<p>Apaga as chamadas, correções e colaboradores deste cliente. As contas são preservadas e os vínculos das equipes são limpos para receber a nova base.</p>
+<p>Escolha quais registros apagar deste cliente. Todas as opções preservam os usuários, as senhas e os perfis de acesso.</p>
 <form method="post" action="{{ route('actions') }}" autocomplete="off">
 @csrf
 <input type="hidden" name="action" value="reset-client">
 <input type="hidden" name="reset_client_id" value="{{ $client->id }}">
+<fieldset class="reset-scopes">
+<legend>O que você quer apagar?</legend>
+<label><input type="radio" name="reset_scope" value="calls" @checked(old('reset_scope','calls')==='calls') required>
+<span><strong>Só lançamentos</strong><small>Apaga chamadas e correções. Mantém o headcount, os vínculos de equipe e os períodos do RH.</small></span></label>
+<label><input type="radio" name="reset_scope" value="periods" @checked(old('reset_scope')==='periods')>
+<span><strong>Lançamentos e períodos do RH</strong><small>Apaga também férias e afastamentos. Mantém o headcount e os vínculos de equipe.</small></span></label>
+<label><input type="radio" name="reset_scope" value="headcount" @checked(old('reset_scope')==='headcount')>
+<span><strong>Base operacional completa</strong><small>Apaga também o headcount e desvincula as equipes dos usuários. Mantém as prestadoras cadastradas.</small></span></label>
+</fieldset>
 <label>Digite {{ $client->name }} para confirmar<input name="confirm_client" required maxlength="100"></label>
 <label>Senha mestre<input type="password" name="master_password" autocomplete="current-password" maxlength="72" required></label>
-<div class="actions"><button class="danger-button">Zerar registros do cliente</button></div>
+<div class="actions"><button class="danger-button">Apagar registros selecionados</button></div>
 </form>
 </section>
