@@ -880,7 +880,7 @@ class AttendanceController
             ->get(['id','name','badge','team','role','must_change_password']);
         $leaders = $callAccounts->whereStrict('role','leader');
         $teamCallAccounts = $canTransfer && $team!=='' ? $callAccounts->whereStrict('team',$team) : collect();
-        $teamLeaders = $leaders->whereNotNull('team')->groupBy('team');
+        $teamLeaders = $leaders->toBase()->whereNotNull('team')->groupBy('team');
         $availableLeaders = $canTransfer && $team!=='' ? $leaders->filter(
             fn(Account $leader)=>$leader->team!==$team
         ) : collect();
