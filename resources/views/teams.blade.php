@@ -28,24 +28,45 @@
 </section>
 
 @if ($canTransfer && $team!=='' && $team!=='Sem líder cadastrado')
-<section id="responsavel" class="panel">
-<div class="panel-head"><div><h2>Trocar responsável</h2><p>{{ teamName($teamLabels,$team) }}</p></div></div>
-@if ($availableLeaders->isEmpty())
-<p>Para cadastrar outro líder, acesse <a href="{{ route('home',['view'=>'settings','section'=>'access']) }}">Configuração → Acessos</a>.</p>
-@else
-<form method="post" action="{{ route('actions') }}">
-@csrf
-<input type="hidden" name="action" value="transfer-team">
-<input type="hidden" name="team" value="{{ $team }}">
-<label>Novo responsável<select name="leader_id" required>
-<option value="">Selecione um líder</option>
-@foreach ($availableLeaders as $leader)
-<option value="{{ $leader->id }}">{{ rosterLabel($leader->name) }} · {{ $leader->badge }} · {{ $leader->team===null ? 'Sem equipe' : teamName($teamLabels,$leader->team) }}</option>
-@endforeach
-</select></label>
-<p>O líder escolhido assume as próximas chamadas de todos os turnos da equipe. O vínculo dos demais líderes da equipe será removido.</p>
-<label><input type="checkbox" name="confirm_transfer" value="1"> Autorizo retirar o líder da equipe indicada na lista. Se ele for o único líder dessa equipe, ela ficará sem líder vinculado.</label>
-<div class="actions"><button>Confirmar troca</button></div>
+<section id="responsavel" class="panel team-transfer">
+<div class="panel-head">
+    <div><h2>Responsável pela chamada</h2><p>Equipe no headcount · {{ teamName($teamLabels,$team) }}</p></div>
+    @if ($canEditPeople)
+    <a class="button quiet" href="{{ route('home',['view'=>'settings','section'=>'access','team'=>$team]) }}">Cadastrar acesso</a>
+    @endif
+</div>
+
+<div class="team-transfer-current">
+    <h3>Acessos vinculados à chamada</h3>
+    @forelse ($teamCallAccounts as $member)
+    <div class="team-transfer-member">
+        <strong>{{ rosterLabel($member->name) }}</strong>
+        <small>{{ \App\Models\Account::ROLES[$member->role] }} · {{ $member->badge }} · {{ $member->must_change_password ? 'Primeiro acesso pendente' : 'Pode lançar' }}</small>
+    </div>
+    @empty
+    <p>Cadastre um líder com o crachá do responsável ou selecione um líder ativo abaixo.</p>
+    @endforelse
+</div>
+
+@if ($availableLeaders->isNotEmpty())
+<form method="post" action="{{ route('actions') }}" class="team-transfer-form" id="team-transfer-form">
+    @csrf
+    <input type="hidden" name="action" value="transfer-team">
+    <input type="hidden" name="team" value="{{ $team }}">
+    <label>Novo responsável
+        <select name="leader_id" required>
+            <option value="">Selecione outro líder</option>
+            @foreach ($availableLeaders as $leader)
+            <option value="{{ $leader->id }}" data-origin="{{ $leader->team===null ? '' : teamName($teamLabels,$leader->team) }}">{{ rosterLabel($leader->name) }} · {{ $leader->team===null ? 'Sem equipe' : teamName($teamLabels,$leader->team) }}</option>
+            @endforeach
+        </select>
+    </label>
+    <p>O novo responsável ganha acesso à chamada desta equipe em todos os turnos. Ele substitui os líderes atuais, e os analistas continuam vinculados.</p>
+    <div class="team-transfer-warning" data-transfer-warning>
+        <p data-transfer-origin>Se o líder já tiver equipe, ela poderá ficar sem líder após a transferência.</p>
+        <label class="toggle"><input type="checkbox" name="confirm_transfer" value="1"> Confirmo a saída do líder da equipe de origem</label>
+    </div>
+    <div class="actions"><button>Confirmar troca</button></div>
 </form>
 @endif
 </section>

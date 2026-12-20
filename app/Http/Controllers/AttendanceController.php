@@ -833,8 +833,10 @@ class AttendanceController
         $roster = $active->orderBy('people.shift')->orderBy('people.team')->orderBy('people.name')->orderBy('people.id')
             ->paginate(35,['people.id','people.name','people.person_badge','people.team','people.shift','people.area',
                 'people.job_title','providers.name as provider_name'])->withQueryString();
-        $leaders = Account::where('active',true)->where('role','leader')->orderBy('name')
-            ->get(['id','name','badge','team']);
+        $callAccounts = Account::where('active',true)->whereIn('role',Account::CALL_ROLES)->orderBy('name')
+            ->get(['id','name','badge','team','role','must_change_password']);
+        $leaders = $callAccounts->whereStrict('role','leader');
+        $teamCallAccounts = $canTransfer && $team!=='' ? $callAccounts->whereStrict('team',$team) : collect();
         $teamLeaders = $leaders->whereNotNull('team')->groupBy('team');
         $availableLeaders = $canTransfer && $team!=='' ? $leaders->filter(
             fn(Account $leader)=>$leader->team!==$team
@@ -844,7 +846,7 @@ class AttendanceController
             ->first(['id','name','person_badge','shift','area','job_title']) : null;
         if ($editId) abort_unless($editing,404);
         return compact('summary','availableTeams','availableShifts','team','shift','query','roster','teamLabels',
-            'canTransfer','teamLeaders','availableLeaders','canEditPeople','editing');
+            'canTransfer','teamLeaders','teamCallAccounts','availableLeaders','canEditPeople','editing');
     }
 
     private function dashboardHeadcount(PDO $db, string $day, string $shift): array

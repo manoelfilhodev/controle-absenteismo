@@ -86,3 +86,25 @@ if (accountRole) {
   accountRole.addEventListener('change', updateAccountForm);
   updateAccountForm();
 }
+
+const teamTransferForm = document.querySelector('#team-transfer-form');
+if (teamTransferForm) {
+  const leader = teamTransferForm.querySelector('[name="leader_id"]');
+  const confirm = teamTransferForm.querySelector('[name="confirm_transfer"]');
+  const warning = teamTransferForm.querySelector('[data-transfer-warning]');
+  const originText = teamTransferForm.querySelector('[data-transfer-origin]');
+
+  const updateTransferWarning = () => {
+    const origin = leader.selectedOptions[0]?.dataset.origin;
+    warning.hidden = !origin;
+    confirm.checked = false;
+    confirm.disabled = !origin;
+    confirm.required = Boolean(origin);
+    if (origin) {
+      originText.textContent = 'Equipe de origem: ' + origin + '. Se este for o único líder, a equipe ficará sem líder vinculado.';
+    }
+  };
+
+  leader.addEventListener('change', updateTransferWarning);
+  updateTransferWarning();
+}

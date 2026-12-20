@@ -188,3 +188,15 @@ th{background:#222c39;color:#c6d2e3;white-space:nowrap;font-size:.82rem}
 .reset-scopes input[type=radio]{flex:none;min-height:0;width:1.15rem;height:1.15rem;accent-color:var(--brand);margin:.15rem 0 0}
 .reset-scopes strong,.reset-scopes small{display:block}
 .reset-scopes small{font-weight:400;color:var(--muted);margin-top:.2rem}
+
+.team-transfer-current{border:1px solid var(--line);border-radius:12px;padding:.85rem 1rem}
+.team-transfer-current h3{font-size:.95rem;margin:0 0 .4rem}
+.team-transfer-current p,.team-transfer-form p{margin:0}
+.team-transfer-member{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .7rem}
+.team-transfer-member small{color:var(--muted)}
+.team-transfer-member+.team-transfer-member{margin-top:.4rem}
+.team-transfer-form{display:grid;gap:.75rem;margin-top:1rem;max-width:44rem}
+.team-transfer-form .actions{margin:0}
+.team-transfer-warning{padding:.65rem .85rem;border:1px solid #80633e;border-radius:10px;background:#2b251f}
+.team-transfer-warning .toggle{gap:.65rem;margin:0}
+.team-transfer-warning .toggle input{flex:0 0 1.1rem}
