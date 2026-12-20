@@ -45,12 +45,16 @@ if (!$app->environment('testing')) {
 
 if (in_array('--mysql', $argv, true)) {
     $connection = DB::connection();
+    $database = $connection->getDatabaseName();
     verify(
         $connection->getDriverName() === 'mysql'
-        && $connection->getDatabaseName() === 'controle_absenteismo_test',
+        && is_string($database)
+        && preg_match('/^(?:[a-z0-9]+_)?controle_absenteismo_test$/D', $database) === 1,
         'MySQL aponta para o banco exclusivo de teste'
     );
-    verify(Schema::getTables() === [], 'Banco de teste está vazio');
+    $actualDatabase = $connection->selectOne('SELECT DATABASE() AS database_name', [], false);
+    verify($actualDatabase->database_name === $database, 'Servidor confirmou o banco exclusivo de teste');
+    verify(Schema::getTables($database) === [], 'Banco de teste está vazio');
 } else {
     config(['database.connections.validation' => [
         'driver' => 'sqlite',

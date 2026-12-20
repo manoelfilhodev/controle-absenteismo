@@ -14,8 +14,8 @@ A contagem inclui falhas demonstradas no navegador, por análise da implementaç
 
 | ID | Gravidade | Evidência e impacto | Encaminhamento |
 | --- | --- | --- | --- |
-| ABS-01 | Alta | A chamada de destino consultava a equipe atual sem verificar chamadas fechadas em outra equipe ou turno no mesmo dia. Uma transferência após o fechamento podia repetir a pessoa nos indicadores. | Manter a primeira apuração para o dia. Acrescentada regressão com dois fechamentos e verificação da lista no dia seguinte. Pendente executar no ambiente. |
-| ABS-02 | Média | A homologação recusou o cabeçalho legado “LÍDER RESPONSÁVEL” e aceitou o equivalente sem acento. O XLSX é o formato principal. | Corrigido o reconhecimento Unicode do cabeçalho legado e acrescentada regressão. Pendente executar no ambiente. |
+| ABS-01 | Alta | A chamada de destino consultava a equipe atual sem verificar chamadas fechadas em outra equipe ou turno no mesmo dia. Uma transferência após o fechamento podia repetir a pessoa nos indicadores. | Manter a primeira apuração para o dia. Acrescentada regressão com dois fechamentos e verificação da lista no dia seguinte. Suíte SQLite aprovada na HostGator no SHA `5054aea`. |
+| ABS-02 | Média | A homologação recusou o cabeçalho legado “LÍDER RESPONSÁVEL” e aceitou o equivalente sem acento. O XLSX é o formato principal. | Corrigido o reconhecimento Unicode do cabeçalho legado e acrescentada regressão. Suíte SQLite aprovada na HostGator no SHA `5054aea`. |
 | ABS-03 | Média | O contorno de campos do tema tinha contraste de 2,85:1 sobre o card. | Aumentado o contraste do token. Pendente validar foco e leitura em celular no ambiente. |
 
 ## Riscos e verificações em aberto
@@ -25,4 +25,4 @@ A contagem inclui falhas demonstradas no navegador, por análise da implementaç
 - Onepage segmentado: conferir eventual sobreposição de divisória e título em PNG real. A geração e as dimensões foram confirmadas. Sem reprodução visual da sobreposição nesta rodada.
 - O aceite ainda exige importação XLSX de próprios e terceiros, PDF salvo, testes mobile, workflow, MySQL, SMTP e restauração, além da validação dos casos corrigidos.
 
-As três correções são propostas na branch de homologação. Produção segue bloqueada até confirmação dos casos críticos por disciplina.
+O SHA `5054aea` foi implantado na HostGator e a suíte SQLite passou com 24 verificações. As correções seguem na branch de homologação. Produção segue bloqueada até confirmação dos casos críticos por disciplina.

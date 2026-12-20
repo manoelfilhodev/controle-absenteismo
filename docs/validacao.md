@@ -9,7 +9,7 @@ Para mudanças nesta branch, registre as disciplinas Systex aplicáveis, evidên
 
 ## Automação
 
-`APP_ENV=testing php tests/validate.php` executa a suíte em SQLite de memória após `composer install`. Para MySQL, use `APP_ENV=testing php tests/validate.php --mysql` com o banco vazio e descartável `controle_absenteismo_test`. A suíte prepara fixtures e deixa tabelas de teste no MySQL. Recrie somente o banco descartável para outra execução. O workflow valida sintaxe PHP e JavaScript, compila Blade e roda as integrações em SQLite e MySQL.
+`APP_ENV=testing php tests/validate.php` executa a suíte em SQLite de memória após `composer install`. Para MySQL, use `APP_ENV=testing php tests/validate.php --mysql` com o banco vazio e descartável `controle_absenteismo_test` (o prefixo de conta do cPanel é aceito). Informe esse banco em `DB_DATABASE` apenas no processo da suíte e use `APP_CONFIG_CACHE` apontando para um caminho temporário novo. A suíte prepara fixtures e deixa tabelas de teste no MySQL. Recrie somente o banco descartável para outra execução. O workflow valida sintaxe PHP e JavaScript, compila Blade e roda as integrações em SQLite e MySQL.
 
 | Risco | Severidade | Cobertura |
 | --- | --- | --- |
