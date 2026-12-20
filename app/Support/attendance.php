@@ -3,16 +3,25 @@ declare(strict_types=1);
 
 const STATUSES = [
     'PRESENTE' => 'Presente',
-    'FALTA' => 'Falta',
+    'DAY_OFF_ANIVERSARIO' => 'DAY-OFF (Aniversário)',
     'ATESTADO' => 'Atestado',
-    'FOLGA' => 'Folga',
+    'DECLARACAO_HORAS' => 'Decla. horas',
+    'BH' => 'BH',
+    'ATRASO_ROTEIRO' => 'Atraso roteiro',
+    'DESLIGADO' => 'Desligado',
+    'DESTAQUE' => 'Destaque',
     'DSR' => 'DSR',
+    'EXAME_PERIODICO' => 'Exame periódico',
+    'FALTA' => 'Falta',
+    'FERIADO' => 'Feriado',
     'FERIAS' => 'Férias',
-    'BH' => 'Banco de horas',
-    'ABONO' => 'Abono',
-    'AFASTAMENTO' => 'Afastamento',
-    'TREINAMENTO' => 'Treinamento',
+    'EMBARQUE_SEM_AUTORIZACAO' => 'Emb. s/ autorização',
+    'ABONO' => 'Abono gestão',
+    'FOLGA' => 'Folga',
+    'PEDIDO_SAIDA_BH' => 'Pedido saída BH',
     'SUSPENSAO' => 'Suspensão',
+    'TREINAMENTO' => 'Treinamento',
+    'AFASTAMENTO' => 'Afastado',
     'FORA_ESCALA' => 'Fora da escala',
 ];
 function attendanceTotals(array $counts): array
@@ -145,7 +154,7 @@ function saveCall(PDO $db, array $user, string $day, string $shift, string $vers
         $byId = array_column($people,null,'id');
         foreach ($exceptions as $id => $status) {
             if (!isset($byId[$id]) || $byId[$id]['planned_status']!==null || !is_string($status)
-                || ($status !== '' && (!isset(STATUSES[$status]) || $status === 'PRESENTE'))) {
+                || ($status !== '' && !isset(STATUSES[$status]))) {
                 throw new DomainException('Ocorrência inválida nesta equipe.');
             }
         }

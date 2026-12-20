@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="theme-color" content="#10151d"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=gestao-equipe-1' }}"><script src="{{ asset('call.js').'?v=chamada-por-equipe-1' }}" defer></script>
+<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=gestao-equipe-1' }}"><script src="{{ asset('call.js').'?v=situacoes-1' }}" defer></script>
 </head>
 <body class="{{ $user ? 'signed-in' : 'sign-in' }}">
 <div class="app-shell">
@@ -11,6 +11,7 @@
 <a class="brand" href="{{ route('home') }}"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Absenteísmo</span></a>
 <nav class="side-nav" aria-label="Navegação principal">
 @if ($canView)
+<a href="?view=report" @if ($view==='report') aria-current="page" @endif><x-icon name="sheet" />Relatório de chamada</a>
 <a href="?view=dashboard" @if (in_array($view,['dashboard','record'],true)) aria-current="page" @endif><x-icon name="dashboard" />Painel</a>
 @endif
 @if ($canCorrect || $canHeadcount)
@@ -39,7 +40,7 @@
 <main class="workspace {{ $view==='call' && $user ? 'call-workspace' : '' }}">
 @if ($user)
 <header class="page-head">
-<h1>{{ ['dashboard'=>'Painel de absenteísmo','settings'=>$canHeadcount ? 'Configuração' : 'Usuários','record'=>'Detalhes da chamada','clients'=>'Clientes','teams'=>'Equipes','leave'=>'Férias e afastamentos'][$view] ?? 'Chamada do turno' }}</h1>
+<h1>{{ ['dashboard'=>'Painel de absenteísmo','report'=>'Relatório de chamada','settings'=>$canHeadcount ? 'Configuração' : 'Usuários','record'=>'Detalhes da chamada','clients'=>'Clientes','teams'=>'Equipes','leave'=>'Férias e afastamentos'][$view] ?? 'Chamada do turno' }}</h1>
 <span class="account">{{ rosterLabel($client->name) }} · {{ rosterLabel($user['name']) }} · {{ $master ? 'Mestre' : (\App\Models\Account::ROLES[$user['role']] ?? '') }}</span>
 </header>
 @endif
@@ -61,6 +62,7 @@
 elseif ($view==='clients' && $master): echo view('clients',compact('clients','client'))->render();
 elseif ($view==='leave' && $canSchedule): echo view('leave',$leavePage)->render();
 elseif ($view==='teams' && ($canCorrect || $canHeadcount)): echo view('teams',$teamsPage)->render();
+elseif ($view==='report' && $canView): echo view('attendance-report',$report)->render();
 elseif ($view==='dashboard' && $canView): echo view('dashboard',$dashboard)->render();
 elseif ($view==='record' && $canView): echo view('record',compact('closure','punches','correctionHistory','canCorrect','teamLabels'))->render(); ?>
 <?php else: ?>
@@ -107,7 +109,7 @@ $details = array_filter([$badgeText,rosterLabel($person['job_title']),rosterLabe
 <span class="status-tag planned-tag">{{ STATUSES[$person['planned_status']] }}<small>Retorno {{ date('d/m/Y',strtotime($person['planned_return'])) }}</small></span></div>
 @else
 <label><span class="person"><strong><?= e(rosterLabel($person['name'])) ?></strong><small><?= e(implode(' · ',$details)) ?></small></span>
-<select name="status[<?= e($person['id']) ?>]" aria-label="Ocorrência de <?= e(rosterLabel($person['name'])) ?>"><option value="">Sem ocorrência</option><?php foreach (STATUSES as $value=>$label): if ($value==='PRESENTE') continue; ?><option value="<?= e($value) ?>"><?= e($label) ?></option><?php endforeach ?></select></label>
+<select name="status[<?= e($person['id']) ?>]" aria-label="Ocorrência de <?= e(rosterLabel($person['name'])) ?>"><option value="">Sem ocorrência</option><?php foreach (STATUSES as $value=>$label): ?><option value="<?= e($value) ?>"><?= e($label) ?></option><?php endforeach ?></select></label>
 @endif
 </li>
 <?php endforeach ?></ul>

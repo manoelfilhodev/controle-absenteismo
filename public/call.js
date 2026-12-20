@@ -21,8 +21,12 @@ if (form) {
     return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   }
 
+  function hasOccurrence(control) {
+    return Boolean(control?.value && control.value !== 'PRESENTE');
+  }
+
   function totals() {
-    const exceptions = rows.filter(({control}) => control?.value).length;
+    const exceptions = rows.filter(({control}) => hasOccurrence(control)).length;
     const scheduled = rows.filter(({planned}) => planned).length;
     return { exceptions, scheduled, present: rows.length - exceptions - scheduled };
   }
@@ -31,7 +35,7 @@ if (form) {
     const query = normalize(search.value.trim());
     let visible = 0;
     for (const {element, control, planned, text} of rows) {
-      const marked = planned || Boolean(control?.value);
+      const marked = planned || hasOccurrence(control);
       element.classList.toggle('has-exception', marked && !planned);
       element.hidden = !text.includes(query) || (onlyExceptions.checked && !marked);
       if (!element.hidden) visible++;

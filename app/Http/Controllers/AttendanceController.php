@@ -42,6 +42,7 @@ class AttendanceController
         $views = array_filter([
             $canView ? 'dashboard' : null,
             $canView ? 'record' : null,
+            $canView ? 'report' : null,
             ($canCorrect || $canHeadcount) ? 'teams' : null,
             $canSchedule ? 'leave' : null,
             $canRegister ? 'settings' : null,
@@ -50,6 +51,7 @@ class AttendanceController
         ]);
         $requestedView = $request->query('view');
         if ($requestedView==='teams' && $user) abort_unless($canCorrect || $canHeadcount,403);
+        if ($requestedView==='report' && $user) Gate::authorize('view-attendance');
         if ($requestedView==='leave' && $user) Gate::authorize('schedule-leave');
         $view = in_array($requestedView,$views,true) ? $requestedView : ($canView ? 'dashboard' : 'call');
         $flash = session('message');
@@ -82,6 +84,8 @@ class AttendanceController
             $data['leavePage'] = $this->leavePage($request,$teamLabels);
         } elseif ($view==='teams') {
             $data['teamsPage'] = $this->teams($request,$teamLabels,Gate::allows('transfer-team'),$canHeadcount);
+        } elseif ($view==='report') {
+            $data['report'] = $this->attendanceReport($request,$teamLabels);
         } elseif ($view==='dashboard') {
             $data['dashboard'] = $this->dashboard($db,$request,$teamLabels) + compact('admin','canCorrect');
         } elseif ($view==='record') {
@@ -895,6 +899,32 @@ class AttendanceController
         if ($editId) abort_unless($editing,404);
         return compact('summary','availableTeams','availableShifts','team','shift','query','roster','teamLabels',
             'canTransfer','teamLeaders','teamCallAccounts','availableLeaders','canEditPeople','editing');
+    }
+
+    private function attendanceReport(Request $request, array $teamLabels): array
+    {
+        $from = $request->query('from',date('Y-m-d'));
+        $dates = \Illuminate\Support\Facades\Validator::make([
+            'from'=>$from,'to'=>$request->query('to',$from),
+        ],['from'=>'required|date_format:Y-m-d','to'=>'required|date_format:Y-m-d|after_or_equal:from'])->validate();
+        ['from'=>$from,'to'=>$to] = $dates;
+        $status = $request->query('status','');
+        $status = is_string($status) && isset(STATUSES[$status]) ? $status : '';
+
+        $records = DB::table('attendance as punches')
+            ->join('closures as calls','calls.id','=','punches.closure_id')
+            ->whereBetween('calls.call_day',[$from,$to]);
+        $counts = (clone $records)->select('punches.status')->selectRaw('COUNT(*) AS total')
+            ->groupBy('punches.status')->pluck('total','status');
+        if ($status!=='') {
+            $records->where('punches.status',$status);
+        }
+        $records = $records->orderByDesc('calls.call_day')->orderBy('calls.shift')
+            ->orderBy('punches.person_name')->orderBy('calls.id')->orderBy('punches.person_id')
+            ->paginate(50,['calls.call_day','calls.shift','calls.team','punches.person_name',
+                'punches.area','punches.status','punches.employment_kind'])->withQueryString();
+
+        return compact('from','to','status','counts','records','teamLabels');
     }
 
     private function dashboardHeadcount(PDO $db, string $day, string $shift): array
