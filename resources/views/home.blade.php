@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="theme-color" content="#10151d"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=gestao-equipe-1' }}"><script src="{{ asset('call.js').'?v=situacoes-1' }}" defer></script>
+<title>Controle de Absenteísmo</title><link rel="stylesheet" href="{{ asset('style.css').'?v=calendario-operacional-1' }}"><script src="{{ asset('call.js').'?v=situacoes-1' }}" defer></script>
 </head>
 <body class="{{ $user ? 'signed-in' : 'sign-in' }}">
 <div class="app-shell">
@@ -28,6 +28,7 @@
 @if ($master)
 <a href="?view=clients" @if ($view==='clients') aria-current="page" @endif><x-icon name="users" />Clientes</a>
 @endif
+<a href="?view=calendar" @if ($view==='calendar') aria-current="page" @endif><x-icon name="calendar" />Calendário operacional</a>
 @if ($canView)
 <a href="?view=report" @if ($view==='report') aria-current="page" @endif><x-icon name="sheet" />Relatório de chamada</a>
 @endif
@@ -44,7 +45,7 @@
 <main class="workspace {{ $view==='call' && $user ? 'call-workspace' : '' }}">
 @if ($user)
 <header class="page-head">
-<h1>{{ ['dashboard'=>'Painel de absenteísmo','report'=>'Relatório de chamada','settings'=>$canHeadcount ? 'Configuração' : 'Usuários','record'=>'Detalhes da chamada','clients'=>'Clientes','teams'=>'Equipes','leave'=>'Férias e afastamentos'][$view] ?? 'Chamada do turno' }}</h1>
+<h1>{{ ['dashboard'=>'Painel de absenteísmo','report'=>'Relatório de chamada','calendar'=>'Calendário operacional','settings'=>$canHeadcount ? 'Configuração' : 'Usuários','record'=>'Detalhes da chamada','clients'=>'Clientes','teams'=>'Equipes','leave'=>'Férias e afastamentos'][$view] ?? 'Chamada do turno' }}</h1>
 <span class="account">{{ rosterLabel($client->name) }} · {{ rosterLabel($user['name']) }} · {{ $master ? 'Mestre' : (\App\Models\Account::ROLES[$user['role']] ?? '') }}</span>
 </header>
 @endif
@@ -66,6 +67,7 @@
 elseif ($view==='clients' && $master): echo view('clients',compact('clients','client'))->render();
 elseif ($view==='leave' && $canSchedule): echo view('leave',$leavePage)->render();
 elseif ($view==='teams' && ($canCorrect || $canHeadcount)): echo view('teams',$teamsPage)->render();
+elseif ($view==='calendar'): echo view('operational-calendar',$calendarPage)->render();
 elseif ($view==='report' && $canView): echo view('attendance-report',$report)->render();
 elseif ($view==='dashboard' && $canView): echo view('dashboard',$dashboard)->render();
 elseif ($view==='record' && $canView): echo view('record',compact('closure','punches','correctionHistory','canCorrect','teamLabels'))->render(); ?>
@@ -82,6 +84,9 @@ elseif ($view==='record' && $canView): echo view('record',compact('closure','pun
 <label>Data<select name="day"><?php foreach ($days as $date): ?><option value="<?= e($date) ?>" <?= $date===$day?'selected':'' ?>><?= e(date('d/m/Y',strtotime($date))) ?></option><?php endforeach ?></select></label>
 <?php if (count($shifts)>1): ?><label>Turno<select name="shift"><?php foreach ($shifts as $item): ?><option <?= $item===$shift?'selected':'' ?>><?= e($item) ?></option><?php endforeach ?></select></label><?php else: ?><input type="hidden" name="shift" value="<?= e($shift) ?>"><?php endif ?>
 <button class="quiet">Aplicar</button></form>
+@if ($calendarEvent)
+<p class="message">Calendário operacional · <strong>{{ $calendarEvent['label'] }}</strong>@if ($calendarEvent['note']) · {{ $calendarEvent['note'] }}@endif</p>
+@endif
 <?php if ($closed): ?><p class="message">Fechada por <?= e(rosterLabel($closed['author_name'])) ?> em <?= e(attendanceLocalTime($closed['saved_at'])) ?>.
 @if ($canInspectCall)<a href="{{ route('home',['view'=>'record','id'=>$closed['id']]) }}">Ver registros</a>@endif
 </p>

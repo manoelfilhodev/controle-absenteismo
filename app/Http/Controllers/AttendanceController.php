@@ -19,6 +19,13 @@ use PDOException;
 
 class AttendanceController
 {
+    private const CALENDAR_TYPES = [
+        'normal'=>'Operação normal',
+        'holiday'=>'Feriado',
+        'special'=>'Operação especial',
+        'closed'=>'Sem operação',
+    ];
+
     public function index(Request $request)
     {
         $db = DB::connection()->getPdo();
@@ -43,6 +50,7 @@ class AttendanceController
             $canView ? 'dashboard' : null,
             $canView ? 'record' : null,
             $canView ? 'report' : null,
+            $user ? 'calendar' : null,
             ($canCorrect || $canHeadcount) ? 'teams' : null,
             $canSchedule ? 'leave' : null,
             $canRegister ? 'settings' : null,
@@ -84,6 +92,8 @@ class AttendanceController
             $data['leavePage'] = $this->leavePage($request,$teamLabels);
         } elseif ($view==='teams') {
             $data['teamsPage'] = $this->teams($request,$teamLabels,Gate::allows('transfer-team'),$canHeadcount);
+        } elseif ($view==='calendar') {
+            $data['calendarPage'] = $this->calendarPage($request) + compact('canHeadcount');
         } elseif ($view==='report') {
             $data['report'] = $this->attendanceReport($request,$teamLabels) + compact('canCorrect');
         } elseif ($view==='dashboard') {
@@ -115,7 +125,8 @@ class AttendanceController
             $shift = in_array($request->query('shift'),$shifts,true) ? $request->query('shift') : ($shifts[0] ?? '');
             $people = shiftRoster($db,['team'=>$selectedTeam],$shift,$day);
             $closed = sql($db,'SELECT id,author_name,saved_at FROM closures WHERE call_day=? AND team=? AND shift=?',[$day,$selectedTeam,$shift])->fetch();
-            $data += compact('day','days','shift','shifts','people','closed','callTeams','selectedTeam','canSubmitCall');
+            $calendarEvent = $this->calendarEvent(DB::table('settings')->where('name','calendar:'.$day)->value('value'));
+            $data += compact('day','days','shift','shifts','people','closed','callTeams','selectedTeam','canSubmitCall','calendarEvent');
         }
         return response()->view('home',$data)->header('Cache-Control','no-store');
     }
@@ -172,6 +183,10 @@ class AttendanceController
             }
             sendNotice($db,$id);
             return $this->message('Chamada salva. As presenças foram confirmadas.', $back);
+        }
+        if (in_array($action,['save-calendar-day','remove-calendar-day'],true)) {
+            Gate::authorize('manage-headcount');
+            return $this->saveCalendarDay($request,$action);
         }
         if ($action==='reassign-person') {
             Gate::authorize('transfer-team');
@@ -901,7 +916,110 @@ class AttendanceController
             'canTransfer','teamLeaders','teamCallAccounts','availableLeaders','canEditPeople','editing');
     }
 
-    private function attendanceReport(Request $request, array $teamLabels): array
+    public function exportAttendance(Request $request, string $format)
+    {
+        $context = app(ClientContext::class);
+        $report = $this->attendanceReport($request,teamNames(DB::connection()->getPdo()),true);
+        $clientName = rosterLabel($context->current()->name);
+        if ($format==='pdf') {
+            return response()->view('attendance-print',$report + compact('clientName'))
+                ->header('Cache-Control','private, no-store');
+        }
+
+        $workbook = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $summary = $workbook->getActiveSheet()->setTitle('Totais por status');
+        $summary->fromArray([['Cliente'],['De',$report['from']],['Até',$report['to']],['Status','Total']]);
+        $summary->setCellValueExplicit('B1',$clientName,\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        $row = 5;
+        foreach (STATUSES as $code=>$label) {
+            $summary->fromArray([$label,(int)$report['counts']->get($code,0)],null,'A'.$row++);
+        }
+        $summary->getColumnDimension('A')->setWidth(34);
+        $summary->getColumnDimension('B')->setWidth(34);
+        $summary->getStyle('A4:B4')->getFont()->setBold(true);
+
+        $details = $workbook->createSheet()->setTitle('Registros');
+        $details->fromArray(['Dia','Colaborador','Turno','Equipe','Setor','Vínculo','Status']);
+        $details->freezePane('A2');
+        $details->getStyle('A1:G1')->getFont()->setBold(true);
+        foreach (['A'=>14,'B'=>36,'C'=>14,'D'=>36,'E'=>26,'F'=>14,'G'=>26] as $column=>$width) {
+            $details->getColumnDimension($column)->setWidth($width);
+        }
+        $row = 2;
+        foreach ($report['records'] as $record) {
+            $cells = [
+                'A'=>date('d/m/Y',strtotime($record->call_day)),
+                'B'=>rosterLabel($record->person_name),
+                'C'=>$record->shift,
+                'D'=>teamName($report['teamLabels'],$record->team),
+                'E'=>rosterLabel($record->area),
+                'F'=>$record->employment_kind==='third' ? 'Terceiro' : 'Próprio',
+                'G'=>STATUSES[$record->status] ?? $record->status,
+            ];
+            foreach ($cells as $column=>$value) {
+                $details->setCellValueExplicit($column.$row,(string)$value,\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            }
+            $row++;
+        }
+        $details->setAutoFilter('A1:G'.($row-1));
+        $filename = 'relatorio-chamadas-'.$report['from'].'-'.$report['to'].'.xlsx';
+
+        return response()->streamDownload(function () use ($workbook): void {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($workbook))->save('php://output');
+        },$filename,['Content-Type'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Cache-Control'=>'private, no-store']);
+    }
+
+    private function calendarEvent(?string $value): ?array
+    {
+        $event = json_decode($value ?? '',true);
+        if (!is_array($event) || !isset(self::CALENDAR_TYPES[$event['type'] ?? ''])) {
+            return null;
+        }
+        return $event + ['label'=>self::CALENDAR_TYPES[$event['type']]];
+    }
+
+    private function calendarPage(Request $request): array
+    {
+        $year = filter_var($request->query('year'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1900,'max_range'=>9999]]) ?: (int)date('Y');
+        $months = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+        $events = [];
+        foreach (DB::table('settings')->where('name','like','calendar:'.$year.'-%')->orderBy('name')->get(['name','value']) as $row) {
+            if ($event = $this->calendarEvent($row->value)) {
+                $date = substr($row->name,strlen('calendar:'));
+                $events[(int)substr($date,5,2)][$date] = $event;
+            }
+        }
+        $edit = $request->query('edit');
+        $edit = is_string($edit) && str_starts_with($edit,$year.'-') && validDay($edit) ? $edit : null;
+        $editing = $edit ? ($events[(int)substr($edit,5,2)][$edit] ?? null) : null;
+        $types = self::CALENDAR_TYPES;
+        $defaultDate = $year===(int)date('Y') ? date('Y-m-d') : $year.'-01-01';
+        return compact('year','months','events','edit','editing','types','defaultDate');
+    }
+
+    private function saveCalendarDay(Request $request, string $action): RedirectResponse
+    {
+        $remove = $action==='remove-calendar-day';
+        $rules = ['date'=>'required|date_format:Y-m-d|after_or_equal:1900-01-01|before_or_equal:9999-12-31'];
+        if (!$remove) {
+            $rules += ['type'=>['required',\Illuminate\Validation\Rule::in(array_keys(self::CALENDAR_TYPES))],
+                'note'=>'nullable|string|max:200'];
+        }
+        $values = $request->validate($rules);
+        $name = 'calendar:'.$values['date'];
+        $back = '?view=calendar&year='.substr($values['date'],0,4).'#mes-'.(int)substr($values['date'],5,2);
+        if ($remove) {
+            DB::table('settings')->where('name',$name)->delete();
+            return $this->message('Data removida do calendário.',$back);
+        }
+
+        $event = ['type'=>$values['type'],'note'=>$values['note'] ?? ''];
+        DB::table('settings')->upsert(['name'=>$name,'value'=>json_encode($event,JSON_THROW_ON_ERROR)],['name'],['value']);
+        return $this->message('Data salva no calendário operacional.',$back);
+    }
+
+    private function attendanceReport(Request $request, array $teamLabels, bool $export = false): array
     {
         $from = $request->query('from',date('Y-m-d'));
         $dates = \Illuminate\Support\Facades\Validator::make([
@@ -919,12 +1037,14 @@ class AttendanceController
         if ($status!=='') {
             $records->where('punches.status',$status);
         }
-        $records = $records->orderByDesc('calls.call_day')->orderBy('calls.shift')
-            ->orderBy('punches.person_name')->orderBy('calls.id')->orderBy('punches.person_id')
-            ->paginate(50,['calls.id as closure_id','calls.call_day','calls.shift','calls.team','punches.person_id','punches.person_name',
-                'punches.area','punches.status','punches.employment_kind'])->withQueryString();
+        $recordCount = (int)($status==='' ? $counts->sum() : $counts->get($status,0));
+        $records = $records->select(['calls.id as closure_id','calls.call_day','calls.shift','calls.team',
+            'punches.person_id','punches.person_name','punches.area','punches.status','punches.employment_kind'])
+            ->orderByDesc('calls.call_day')->orderBy('calls.shift')->orderBy('punches.person_name')
+            ->orderBy('calls.id')->orderBy('punches.person_id');
+        $records = $export ? $records->lazy(500) : $records->paginate(50)->withQueryString();
 
-        return compact('from','to','status','counts','records','teamLabels');
+        return compact('from','to','status','counts','records','teamLabels','recordCount');
     }
 
     private function dashboardHeadcount(PDO $db, string $day, string $shift): array

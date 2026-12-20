@@ -1,3 +1,4 @@
+@if (empty($printing))
 <form class="panel filters dashboard-filters" method="get" action="{{ route('home') }}">
     <input type="hidden" name="view" value="report">
     <label>De<input type="date" name="from" value="{{ $from }}" required></label>
@@ -12,6 +13,11 @@
     </label>
     <button><x-icon name="search" />Filtrar</button>
 </form>
+<div class="actions">
+    <a class="button" href="{{ route('attendance.export',['format'=>'excel','from'=>$from,'to'=>$to,'status'=>$status]) }}"><x-icon name="download" />Exportar Excel</a>
+    <a class="button quiet" href="{{ route('attendance.export',['format'=>'pdf','from'=>$from,'to'=>$to,'status'=>$status]) }}"><x-icon name="download" />Imprimir / salvar PDF</a>
+</div>
+@endif
 
 <section class="panel">
     <div class="panel-head">
@@ -25,7 +31,7 @@
 </section>
 
 <section class="panel">
-    <div class="panel-head"><div><h2>Registros de chamada</h2><p>{{ number_format($records->total(),0,',','.') }} no filtro selecionado.</p></div></div>
+    <div class="panel-head"><div><h2>Registros de chamada</h2><p>{{ number_format($recordCount,0,',','.') }} no filtro selecionado.</p></div></div>
     <div class="table"><table>
         <thead><tr><th>Dia</th><th>Colaborador</th><th>Turno</th><th>Equipe</th><th>Setor</th><th>Vínculo</th><th>Status</th>@if ($canCorrect)<th>Ação</th>@endif</tr></thead>
         <tbody>
@@ -47,7 +53,7 @@
         @endforelse
         </tbody>
     </table></div>
-    @if ($records->hasPages())
+    @if (empty($printing) && $records->hasPages())
     <div class="actions">
         @if ($records->previousPageUrl())<a class="button quiet" href="{{ $records->previousPageUrl() }}">Anterior</a>@endif
         @if ($records->nextPageUrl())<a class="button quiet" href="{{ $records->nextPageUrl() }}">Próxima</a>@endif
