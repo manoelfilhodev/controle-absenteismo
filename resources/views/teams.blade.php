@@ -74,7 +74,9 @@
 
 @if ($editing)
 <section id="editar-colaborador" class="panel">
-<div class="panel-head"><div><h2>Editar colaborador</h2><p>{{ rosterLabel($editing->name) }} · {{ $editing->person_badge }}</p></div></div>
+<div class="panel-head"><div><h2>Editar colaborador</h2><p>{{ rosterLabel($editing->name) }} · {{ $editing->person_badge }}</p></div>
+<a class="button quiet" href="{{ request()->fullUrlWithoutQuery('edit') }}#colaboradores">Voltar à lista</a></div>
+@if ($canEditPeople)
 <form method="post" action="{{ route('actions') }}">
 @csrf
 <input type="hidden" name="action" value="edit-person">
@@ -87,23 +89,52 @@
 <label>Função<input name="job_title" maxlength="150" value="{{ old('job_title',$editing->job_title) }}"></label>
 <div class="actions">
 <button>Salvar alterações</button>
-<a class="button quiet" href="{{ request()->fullUrlWithoutQuery('edit') }}#colaboradores">Cancelar</a>
 </div>
 </form>
+@endif
+@if ($canTransfer)
+<section class="team-transfer-form" aria-labelledby="reassign-person-title">
+<h3 id="reassign-person-title">Vincular a outro responsável</h3>
+@php
+    $destinations = $teamLeaders->except([$editing->team,'Sem líder cadastrado']);
+    $currentLeaders = $teamLeaders->get($editing->team,collect())->pluck('name')->map(fn($name)=>rosterLabel($name))->implode(', ');
+@endphp
+<p>Responsável atual · {{ $currentLeaders ?: 'Sem líder vinculado' }}</p>
+@if ($destinations->isEmpty())
+<p>Sem outra equipe com líder ativo disponível.</p>
+@else
+<form method="post" action="{{ route('actions') }}">
+@csrf
+<input type="hidden" name="action" value="reassign-person">
+<input type="hidden" name="person_id" value="{{ $editing->id }}">
+<label>Novo responsável
+<select name="destination_team" required>
+<option value="">Selecione uma equipe</option>
+@foreach ($destinations as $destination => $members)
+<option value="{{ $destination }}">{{ $members->pluck('name')->map(fn($name)=>rosterLabel($name))->implode(', ') }} · {{ teamName($teamLabels,$destination) }}</option>
+@endforeach
+</select>
+</label>
+<p>Somente este colaborador passa a aparecer na chamada da equipe escolhida.</p>
+<div class="actions"><button>Salvar vínculo</button></div>
+</form>
+@endif
+</section>
+@endif
 </section>
 @endif
 
 <section id="colaboradores" class="panel">
 <div class="panel-head"><div><h2>Colaboradores</h2><p>{{ $roster->total() }} no filtro selecionado.</p></div></div>
-<div class="table"><table><thead><tr><th>Nome</th><th>Chapa</th><th>Equipe</th><th>Turno</th><th>Cargo</th><th>Setor</th><th>Vínculo</th>@if ($canEditPeople)<th>Ação</th>@endif</tr></thead><tbody>
+<div class="table"><table><thead><tr><th>Nome</th><th>Chapa</th><th>Equipe</th><th>Turno</th><th>Cargo</th><th>Setor</th><th>Vínculo</th>@if ($canEditPeople || $canTransfer)<th>Ação</th>@endif</tr></thead><tbody>
 @forelse ($roster as $person)
 <tr><td><strong>{{ rosterLabel($person->name) }}</strong></td><td>{{ $person->person_badge ?? '—' }}</td><td>{{ teamName($teamLabels,$person->team) }}</td>
 <td>{{ $person->shift }}</td><td>{{ rosterLabel($person->job_title) ?: '—' }}</td><td>{{ rosterLabel($person->area) }}</td><td>{{ rosterLabel($person->provider_name) ?: 'Próprio' }}</td>
-@if ($canEditPeople)
+@if ($canEditPeople || $canTransfer)
 <td><a href="{{ request()->fullUrlWithQuery(['edit'=>$person->id]) }}#editar-colaborador" aria-label="Editar {{ rosterLabel($person->name) }}">Editar</a></td>
 @endif
 </tr>
-@empty<tr><td colspan="{{ $canEditPeople ? 8 : 7 }}">Nenhum colaborador encontrado.</td></tr>@endforelse
+@empty<tr><td colspan="{{ ($canEditPeople || $canTransfer) ? 8 : 7 }}">Nenhum colaborador encontrado.</td></tr>@endforelse
 </tbody></table></div>
 @if ($roster->hasPages())
 <div class="actions">

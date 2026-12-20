@@ -169,6 +169,10 @@ class AttendanceController
             sendNotice($db,$id);
             return $this->message('Chamada salva. As presenças foram confirmadas.', $back);
         }
+        if ($action==='reassign-person') {
+            Gate::authorize('transfer-team');
+            return $this->reassignPerson($request);
+        }
         if ($action==='edit-person') {
             Gate::authorize('manage-headcount');
             return $this->editPerson($request);
@@ -772,6 +776,45 @@ class AttendanceController
         return $this->message('Responsável atualizado para as próximas chamadas.',$back);
     }
 
+    private function reassignPerson(Request $request): RedirectResponse
+    {
+        $values = $request->validate([
+            'person_id'=>'required|integer|min:1',
+            'destination_team'=>'required|string|max:190',
+        ]);
+        $team = $values['destination_team'];
+        $back = '?view=teams&edit='.$values['person_id'].'#editar-colaborador';
+
+        try {
+            DB::transaction(function () use ($values,$team): void {
+                $query = DB::table('people')->where('id',$values['person_id'])->where('active',true);
+                $person = $query->lockForUpdate()->first(['team']);
+                if (!$person) {
+                    throw new DomainException('O colaborador não está ativo na base atual.');
+                }
+                if ($person->team===$team) {
+                    throw new DomainException('Selecione outro responsável para o colaborador.');
+                }
+
+                $leader = Account::where('active',true)->where('role','leader')->where('team',$team)
+                    ->orderBy('id')->lockForUpdate()->first(['id']);
+                if ($team==='Sem líder cadastrado' || !$leader) {
+                    throw new DomainException('Selecione uma equipe com líder ativo vinculado.');
+                }
+
+                $query->update(['team'=>$team]);
+            },3);
+        } catch (DomainException $error) {
+            if (!DB::table('people')->where('id',$values['person_id'])->where('active',true)->exists()) {
+                $back = '?view=teams#colaboradores';
+            }
+            return $this->message($error->getMessage(),$back);
+        }
+
+        return $this->message('Colaborador vinculado ao novo responsável.',
+            '?view=teams&team='.rawurlencode($team).'#colaboradores');
+    }
+
     private function editPerson(Request $request): RedirectResponse
     {
         if (is_string($request->input('shift'))) {
@@ -841,9 +884,9 @@ class AttendanceController
         $availableLeaders = $canTransfer && $team!=='' ? $leaders->filter(
             fn(Account $leader)=>$leader->team!==$team
         ) : collect();
-        $editId = $canEditPeople ? filter_var($request->query('edit'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]) : false;
+        $editId = ($canEditPeople || $canTransfer) ? filter_var($request->query('edit'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]) : false;
         $editing = $editId ? DB::table('people')->where('active',true)->where('id',$editId)
-            ->first(['id','name','person_badge','shift','area','job_title']) : null;
+            ->first(['id','name','person_badge','team','shift','area','job_title']) : null;
         if ($editId) abort_unless($editing,404);
         return compact('summary','availableTeams','availableShifts','team','shift','query','roster','teamLabels',
             'canTransfer','teamLeaders','teamCallAccounts','availableLeaders','canEditPeople','editing');
