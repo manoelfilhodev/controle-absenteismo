@@ -26,3 +26,7 @@ A contagem inclui falhas demonstradas no navegador, por análise da implementaç
 - O aceite ainda exige importação XLSX de próprios e terceiros, PDF salvo, testes mobile, workflow, MySQL, SMTP e restauração, além da validação dos casos corrigidos.
 
 O SHA `5054aea` foi implantado na HostGator e a suíte SQLite passou com 24 verificações. As correções seguem na branch de homologação. Produção segue bloqueada até confirmação dos casos críticos por disciplina.
+
+## Execução MySQL na HostGator
+
+Em 21/12/2026, a execução do SHA `03de5f1` retornou 27 verificações aprovadas, conforme a saída do terminal compartilhada pelo operador. As três primeiras confirmaram o banco descartável e as 24 restantes passaram em MySQL. Foram confirmadas as migrations centrais e do cliente adicional, o isolamento de conta, chamada e calendário e a ausência de dupla contagem após transferência. O teste usou credencial exclusiva de QA. A aprovação cobre a suíte, sem substituir o roteiro manual de perfis, acessibilidade móvel, reset, SMTP e restauração.
