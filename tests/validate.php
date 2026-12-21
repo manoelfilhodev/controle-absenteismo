@@ -195,4 +195,63 @@ DB::table('settings')->insert(['name'=>'calendar:'.$day,'value'=>'{"type":"holid
 $context->activate($original);
 verify(DB::table('attendance')->count() === 4 && !DB::table('settings')->where('name','calendar:'.$day)->exists(),
     'Chamada e calendário permanecem isolados por cliente');
+
+// Exercita o mesmo método de reset usado pelo formulário, com sessão e dados de teste.
+$masterPassword = 'Somente-para-teste-master-123';
+$master = Account::create([
+    'badge'=>'91003', 'name'=>'MASTER QA', 'role'=>'admin', 'team'=>$team,
+    'secret_hash'=>Hash::make($masterPassword), 'active'=>true, 'must_change_password'=>false,
+]);
+DB::table('master_registry')->insert(['id'=>1,'account_id'=>$master->id]);
+$session = new \Illuminate\Session\Store('qa-reset', new \Illuminate\Session\ArraySessionHandler(60));
+$session->start();
+app('redirect')->setSession($session);
+\Illuminate\Support\Facades\RateLimiter::swap(new \Illuminate\Cache\RateLimiter(app('cache')->store('array')));
+$reset = function (string $scope, Account $user, string $password) use ($original,$session,$controller) {
+    $request = Request::create('/', 'POST', [
+        'action'=>'reset-client', 'reset_client_id'=>$original->id,
+        'confirm_client'=>$original->name, 'master_password'=>$password, 'reset_scope'=>$scope,
+    ]);
+    $request->setLaravelSession($session);
+    $request->setUserResolver(fn()=>$user);
+    return $controller->action($request);
+};
+
+$blocked = false;
+try {
+    $reset('calls',$hr,$masterPassword);
+} catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
+    $blocked = $error->getStatusCode() === 403;
+}
+verify($blocked && DB::table('closures')->count() === 2, 'Reset sem sessão master é bloqueado');
+
+$session->put('master_id',$master->id);
+$reset('calls',$master,'senha-incorreta-qa');
+verify(DB::table('closures')->count() === 2, 'Senha incorreta mantém as chamadas intactas');
+
+$reset('own',$master,$masterPassword);
+verify(DB::table('people')->where('active',true)->pluck('id')->map(fn($id)=>(int)$id)->all() === [$absence]
+    && DB::table('attendance')->count() === 4, 'Reset de próprios preserva terceiros e chamadas');
+DB::table('people')->update(['active'=>true]);
+
+$reset('third',$master,$masterPassword);
+verify(DB::table('people')->where('active',true)->whereNotNull('provider_id')->count() === 0
+    && DB::table('people')->where('active',true)->whereNull('provider_id')->count() === 3
+    && DB::table('attendance')->count() === 4, 'Reset de terceiros preserva próprios e chamadas');
+
+$reset('calls',$master,$masterPassword);
+verify(DB::table('closures')->count() === 0 && DB::table('attendance')->count() === 0
+    && DB::table('people')->count() === 4 && DB::table('planned_leaves')->count() === 1,
+    'Reset de chamadas preserva headcount e períodos');
+
+$reset('periods',$master,$masterPassword);
+verify(DB::table('planned_leaves')->count() === 0 && DB::table('people')->count() === 4,
+    'Reset de períodos preserva headcount');
+
+$reset('headcount',$master,$masterPassword);
+verify(DB::table('people')->count() === 0 && DB::table('accounts')->count() === 3
+    && DB::table('accounts')->whereNotNull('team')->count() === 0
+    && Hash::check($masterPassword,Account::findOrFail($master->id)->secret_hash),
+    'Reset de headcount preserva contas e a credencial master');
+
 echo "Validação concluída.\n";
