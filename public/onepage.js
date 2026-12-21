@@ -82,7 +82,17 @@ function createOnepage(report, mode) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return Promise.reject(new Error('Canvas indisponível'));
 
-  const color = { background: '#10151d', tile: '#19212d', line: '#303b4b', text: '#e6edf6', muted: '#aab8ca', accent: '#8aefc6' };
+  const theme = getComputedStyle(document.documentElement);
+  const token = name => theme.getPropertyValue(name).trim();
+  const color = {
+    background: token('--bg-primary'),
+    tile: token('--bg-card'),
+    line: token('--border-secondary'),
+    text: token('--text-primary'),
+    muted: token('--text-secondary'),
+    accent: token('--accent-primary'),
+    emphasis: token('--surface-hover'),
+  };
   const block = (x, y, w, h, fill) => {
     ctx.fillStyle = fill;
     ctx.fillRect(x, y, w, h);
@@ -109,7 +119,7 @@ function createOnepage(report, mode) {
   columns.forEach(([label, value], index) => {
     const x = inset + (index % 3) * (tileWidth + 16);
     const y = 260 + Math.floor(index / 3) * 148;
-    block(x, y, tileWidth, 132, index === 0 ? '#20382f' : color.tile);
+    block(x, y, tileWidth, 132, index === 0 ? color.emphasis : color.tile);
     text(label, x + 22, y + 40, 25, color.muted, 650, tileWidth - 44);
     text(value, x + 22, y + 104, 54, index === 0 ? color.accent : color.text, 800, tileWidth - 44);
   });
