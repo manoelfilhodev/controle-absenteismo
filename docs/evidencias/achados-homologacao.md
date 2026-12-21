@@ -33,4 +33,4 @@ Em 21/12/2026, a execução do SHA `03de5f1` retornou 27 verificações aprovada
 
 ## Ensaio de restauração
 
-No MySQL descartável da HostGator, o operador gerou um dump, removeu um lançamento fictício, restaurou o dump e comparou a exportação resultante. Os dois dumps foram idênticos. O ensaio não alterou os bancos dos sites. Foram adicionados sete testes para a ação de reset, incluindo autenticação e escopos. A execução dessas novas verificações ainda está pendente.
+No MySQL descartável da HostGator, o operador gerou um dump, removeu um lançamento fictício, restaurou o dump e comparou a exportação resultante. Os dois dumps foram idênticos. O ensaio não alterou os bancos dos sites. Foram adicionados sete testes para a ação de reset, incluindo autenticação e escopos. No SHA `bbf151f`, a suíte SQLite em memória executada no PHP da HostGator passou com 31 verificações. Os sete casos de reset confirmaram bloqueio sem sessão Master, rejeição de senha incorreta, preservação de dados fora do escopo e manutenção da credencial Master. Os testes chamaram a ação do controlador com sessão e dados de teste. A navegação pelo menu permanece fora dessa evidência.
