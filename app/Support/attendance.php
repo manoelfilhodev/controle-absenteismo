@@ -123,9 +123,10 @@ function readRoster(string $path): array
 
 function shiftRoster(PDO $db, array $user, string $shift, string $day): array
 {
-    return sql($db,'SELECT p.id,p.name,p.area,p.source_key,p.person_badge,p.job_title,p.provider_id,
+    return sql($db,'SELECT p.id,p.name,p.area,p.source_key,p.person_badge,p.job_title,p.provider_id,pr.name AS provider_name,
         l.id AS planned_leave_id,l.status AS planned_status,l.returns_on AS planned_return
-        FROM people p LEFT JOIN planned_leaves l ON l.person_id=p.id AND l.cancelled_at IS NULL
+        FROM people p LEFT JOIN providers pr ON pr.id=p.provider_id
+        LEFT JOIN planned_leaves l ON l.person_id=p.id AND l.cancelled_at IS NULL
         AND l.starts_on<=? AND l.returns_on>?
         WHERE p.active=1 AND p.team=? AND p.shift=? ORDER BY p.name,p.id',
         [$day,$day,$user['team'],$shift])->fetchAll();

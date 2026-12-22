@@ -94,7 +94,7 @@ elseif ($view==='record' && $canView): echo view('record',compact('closure','pun
 <p>Chamada pendente · {{ count($people) }} colaboradores da equipe. Consulte abaixo os períodos registrados pelo RH.</p>
 <div class="table"><table><thead><tr><th>Colaborador</th><th>Chapa</th><th>Setor</th><th>Situação</th></tr></thead><tbody>
 @foreach ($people as $person)
-<tr><td>{{ rosterLabel($person['name']) }}</td><td>{{ $person['person_badge'] ?: '—' }}</td><td>{{ rosterLabel($person['area']) }}</td><td>{{ STATUSES[$person['planned_status']] ?? 'Aguardando chamada' }}</td></tr>
+<tr><td>{{ rosterLabel($person['name']) }}@if ($person['provider_name'])<br><small>{{ rosterLabel($person['provider_name']) }}</small>@endif</td><td>{{ $person['person_badge'] ?: '—' }}</td><td>{{ rosterLabel($person['area']) }}</td><td>{{ STATUSES[$person['planned_status']] ?? 'Aguardando chamada' }}</td></tr>
 @endforeach
 </tbody></table></div>
 <?php else: ?>
@@ -110,7 +110,7 @@ elseif ($view==='record' && $canView): echo view('record',compact('closure','pun
 <p class="empty-list" id="empty-roster" hidden>Nenhum colaborador neste filtro.</p>
 <ul class="roster"><?php foreach ($people as $person):
 $badgeText = $person['person_badge'] ?? '';
-$details = array_filter([$badgeText,rosterLabel($person['job_title']),rosterLabel($person['area'])]);
+$details = array_filter([$badgeText,rosterLabel($person['job_title']),rosterLabel($person['area']),rosterLabel($person['provider_name'])]);
 ?>
 <li @if ($person['planned_status']) data-planned="true" @endif>
 @if ($person['planned_status'])
